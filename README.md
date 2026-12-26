@@ -6,6 +6,14 @@
 
 当前公开版本：**v2.11.0**
 
+## 直接下载（Windows 成品包）
+
+不想安装 Python 的话，直接到 **[Releases](../../releases/latest)** 下载 `weishu-auto-assistant-v2.11.0-win64.zip`，解压后双击 `卫戍自动倒转助手.exe` 即可。
+
+- 最新版页面：https://github.com/yuchenhub1/weishu-auto-assistant/releases/latest
+- 交流群：**865087670**
+- 成品包只带程序、启动脚本、使用说明和许可证；源码仍在本仓库，按 MIT 协议开源。
+
 ## 功能
 
 - 连续点击刷新按钮，轮询目标商店牌并自动购买
