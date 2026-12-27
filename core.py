@@ -23,7 +23,7 @@ import cv2
 import numpy as np
 
 APP_NAME = "卫戍自动倒转助手"
-VERSION = "2.11.1"
+VERSION = "2.11.2"
 
 # ---------------------------------------------------------------------------
 # 数据结构
@@ -140,7 +140,9 @@ class ClickerConfig:
     coin_region_top: Optional[int] = None
     coin_region_width: Optional[int] = None
     coin_region_height: Optional[int] = None
-    coin_templates: list[str] = field(default_factory=list)  # 由界面用内置金币图片填充
+    # 自定义金币模板；空列表表示使用随程序附带的内置金币模板。
+    # 修改分辨率/窗口大小后内置模板可能不匹配，可在界面「金币识别模板」重新截取。
+    coin_templates: list[str] = field(default_factory=list)
     coin_match_threshold: float = 0.70
     coin_drag_hold_ms: int = 120        # 按住金币后先停多久再拖动
     coin_drag_steps: int = 12           # 分几步移动到干员
@@ -385,7 +387,7 @@ class ClickerConfig:
             if cr[2] <= 0 or cr[3] <= 0:
                 raise ValueError("装备槽区域的宽和高必须大于 0。")
             if not self.coin_templates:
-                raise ValueError("没有可用的金币模板（assets/coin_templates 里的图片）。")
+                raise ValueError("没有可用的金币模板（请在「金币识别模板」截屏添加，或点「用内置」）。")
             if not (0.0 < self.coin_match_threshold <= 1.0):
                 raise ValueError("金币匹配阈值需要在 0.00 ~ 1.00 之间。")
             if not (1 <= self.coin_drag_steps <= 200):
@@ -1645,7 +1647,13 @@ class Engine(threading.Thread):
             if auto_use_coins:
                 if not cfg.coin_templates:
                     raise ValueError("已开启「买后自动用金币」，但没有可用的金币模板。")
-                coin_templates = load_templates(cfg.coin_templates)
+                try:
+                    coin_templates = load_templates(cfg.coin_templates)
+                except Exception as exc:
+                    raise ValueError(
+                        "「金币识别模板」无法读取："
+                        f"{exc}。请到「金币识别模板」重新截屏添加，或点「用内置」恢复。"
+                    ) from exc
 
             template_desc = (
                 f"{len(templates)}/{len(cfg.templates)} 张（已勾选）"
@@ -1678,6 +1686,21 @@ class Engine(threading.Thread):
                 )
             if auto_use_coins:
                 self._log(f"买后自动用金币已开启：{len(auto_use_coins)} 张模板，金币模板 {len(coin_templates)} 张")
+            # 低分辨率提醒：不阻止运行，但明确告诉用户为什么可能漏识/误识。
+            # 模板与截图同分辨率、同窗口大小时识别才最稳；改过分辨率必须重截模板/重标区域。
+            try:
+                win_size = (self.backend.client_size(cfg.target_window)
+                            if cfg.target_window.strip() else None)
+            except Exception:
+                win_size = None
+            if win_size is not None:
+                win_w, win_h = int(win_size[0]), int(win_size[1])
+                if 0 < win_w < 1800 or 0 < win_h < 1000:
+                    self._log(
+                        f"分辨率提醒：目标窗口只有 {win_w}×{win_h}，低于约1920×1080。"
+                        "低分辨率下小图标、资金数字和卡面更容易漏识或误识，建议调高游戏分辨率；"
+                        "改过分辨率/窗口大小后必须重新截模板并标定区域。"
+                    )
             if need_money:
                 conditions = "，".join(
                     f"{template_labels[i]}≥{money_min_funds[i]}"

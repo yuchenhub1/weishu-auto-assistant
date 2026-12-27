@@ -50,7 +50,12 @@ def resource_dir() -> Path:
 
 
 def builtin_coin_template_paths() -> list[str]:
-    """内置的盟约之币图标模板（assets/coin_templates 里，随 exe 一起打包）。"""
+    """内置的盟约之币图标模板（assets/coin_templates 里，随 exe 一起打包）。
+
+    同时包含旧 2560 宽窗口的 5 张模板，以及 2026-12-27 的 1920×1080 录屏
+    新裁的 3 张动画状态模板；低分辨率下内置模板认不到时，用户可在界面
+    「金币识别模板」截屏添加自己的模板覆盖内置列表。
+    """
     try:
         folder = resource_dir() / "assets" / "coin_templates"
         return [str(p) for p in sorted(folder.glob("*.png")) if p.is_file()]
@@ -245,9 +250,11 @@ class AutoClickerApp:
         self.reward_exclude_paths: list[Path] = []
         self.reward_exclude_enabled: list[bool] = []
         self.reward_exclude_names: list[str] = []
+        self.coin_custom_paths: list[Path] = []
         self._thumbnails: list[ImageTk.PhotoImage] = []
         self._template_cards: dict[int, dict] = {}
         self._reward_exclude_cards: dict[int, dict] = {}
+        self._coin_template_cards: dict[int, dict] = {}
         self.template_summary_labels: dict[str, tk.Label] = {}
         self.template_empty_labels: dict[str, tk.Label] = {}
         self.template_summary_label: Optional[tk.Label] = None
@@ -714,6 +721,16 @@ class AutoClickerApp:
             self.ui_font_buttons[option_scale] = b
         tk.Label(body, text="点一下立即生效并保存；只改文字大小，不影响识别、点击或截图。",
                  bg=CARD, fg=MUTED, font=self.f_small, anchor="w").pack(fill="x", pady=(px(5), 0))
+        self.lbl_resolution_warning = tk.Label(
+            body,
+            text="识别稳定性提醒：推荐游戏分辨率 2560×1440，至少 1920×1080（UI缩放100%）。"
+                 "分辨率越低，金币、资金数字和小卡面越容易漏识或误识；改过分辨率、窗口大小或界面缩放后，"
+                 "旧模板可能直接失效，请重新截屏并重新标定区域。买后自动用金币若认不到金币，"
+                 "请到下方「金币识别模板」截屏添加当前分辨率下的金币模板。",
+            bg=CARD, fg=WARN, font=self.f_small, anchor="w", justify="left",
+            wraplength=px(440 * self._ui_font_scale),
+        )
+        self.lbl_resolution_warning.pack(fill="x", pady=(px(6), 0))
 
         # ---------------- 连点 ----------------
         body = self._make_card(self.content, "连点")
@@ -762,6 +779,9 @@ class AutoClickerApp:
             sub, bg=CARD_ALT, highlightthickness=1, highlightbackground=BORDER,
         )
         self.reward_exclude_list_frame = tk.Frame(
+            sub, bg=CARD_ALT, highlightthickness=1, highlightbackground=BORDER,
+        )
+        self.coin_template_list_frame = tk.Frame(
             sub, bg=CARD_ALT, highlightthickness=1, highlightbackground=BORDER,
         )
         self.template_list_frame = self.operator_template_list_frame  # 兼容旧代码/旧探针
@@ -816,6 +836,32 @@ class AutoClickerApp:
                          small=True, padx=10, pady=3)
         b.pack(fill="x", pady=(0, px(3)))
         self._register_config_widget(b)
+
+        # 金币模板（买后自动用金币）：没有自定义时用内置；添加自定义后只用自定义。
+        coin_head = tk.Frame(sub, bg=CARD)
+        coin_head.grid(row=6, column=0, sticky="w", pady=(px(10), px(2)))
+        tk.Label(coin_head, text="金币识别模板", bg=CARD, fg=TEXT,
+                 font=self.f_body_bold).pack(side="left")
+        tk.Label(coin_head, text="买后自动用金币（盟约之币）", bg=CARD, fg=MUTED,
+                 font=self.f_small).pack(side="left", padx=(px(6), 0))
+        self.coin_template_list_frame.grid(row=7, column=0, sticky="nsew")
+        self.coin_template_list_frame.grid_columnconfigure(0, weight=1)
+        coin_btns = tk.Frame(sub, bg=CARD)
+        coin_btns.grid(row=7, column=1, sticky="n", padx=(px(8), 0))
+        b = self._button(coin_btns, "添加...", self._add_coin_templates_via_dialog,
+                         small=True, padx=10, pady=3)
+        b.pack(fill="x", pady=(0, px(3)))
+        self._register_config_widget(b)
+        b = self._button(coin_btns, "截屏添加",
+                         lambda: self._capture_template("coin"),
+                         small=True, padx=10, pady=3)
+        b.pack(fill="x", pady=(0, px(3)))
+        self._register_config_widget(b)
+        self.btn_coin_builtin = self._button(coin_btns, "用内置",
+                                             self._use_builtin_coin_templates,
+                                             small=True, padx=10, pady=3)
+        self.btn_coin_builtin.pack(fill="x", pady=(0, px(3)))
+        self._register_config_widget(self.btn_coin_builtin)
         # 匹配阈值
         lbl = self._label(body, "匹配阈值")
         lbl.grid(row=1, column=0, sticky="w")
@@ -1281,7 +1327,11 @@ class AutoClickerApp:
             l, t, w, h = core.parse_region_text(money_text)
             cfg.money_region_left, cfg.money_region_top = l, t
             cfg.money_region_width, cfg.money_region_height = w, h
-        cfg.coin_templates = builtin_coin_template_paths()
+        # 原生核心只吃一份生效模板：自定义非空就只用自定义，否则使用内置。
+        cfg.coin_templates = (
+            [str(p) for p in self.coin_custom_paths]
+            if self.coin_custom_paths else builtin_coin_template_paths()
+        )
         cfg.money_templates = builtin_money_template_paths()
         cfg.money_digit_threshold = float(self._money_digit_threshold)
         cfg.coin_match_threshold = float(self._coin_match_threshold)
@@ -1330,8 +1380,8 @@ class AutoClickerApp:
         cfg.reward_exclude_templates = [
             self._relative_template_path(p) for p in self.reward_exclude_paths
         ]
-        # 内置金币模板每次从资源目录取，不把 exe 临时解包目录写进配置。
-        cfg.coin_templates = []
+        # 只持久化用户自定义金币模板；空列表代表下次启动仍用内置。
+        cfg.coin_templates = [self._relative_template_path(p) for p in self.coin_custom_paths]
         # 内置资金数字模板同理，不写进 config.json。
         cfg.money_templates = []
         try:
@@ -1469,6 +1519,11 @@ class AutoClickerApp:
             self.reward_exclude_names.append(
                 str(cfg.reward_exclude_names[i]) if i < len(cfg.reward_exclude_names) else ""
             )
+        self.coin_custom_paths = []
+        for item in cfg.coin_templates:
+            p = Path(item)
+            p = (self.base_dir / p) if not p.is_absolute() else p
+            self.coin_custom_paths.append(p.resolve())
         self._refresh_template_tree()
         self._refresh_hotkey_labels()
         self._on_threshold_changed()
@@ -1494,6 +1549,7 @@ class AutoClickerApp:
         self._thumbnails = []
         self._template_cards = {}
         self._reward_exclude_cards = {}
+        self._coin_template_cards = {}
         self.template_summary_labels = {}
         self.template_empty_labels = {}
         self.template_summary_label = None
@@ -1589,6 +1645,7 @@ class AutoClickerApp:
             if kind == "operator":
                 self.template_summary_label = summary
         self._refresh_reward_exclude_tree()
+        self._refresh_coin_template_tree()
 
     def _refresh_reward_exclude_tree(self) -> None:
         """绘制「领奖时排除的干员」独立名单（不使用主买牌模板的数组下标）。"""
@@ -1665,6 +1722,65 @@ class AutoClickerApp:
         alias = (str(self.reward_exclude_names[index]).strip()
                  if index < len(self.reward_exclude_names) else "")
         return alias or self.reward_exclude_paths[index].stem
+
+    def _refresh_coin_template_tree(self) -> None:
+        """金币模板区：自定义会完全替换内置；没有自定义就显示内置数量说明。"""
+        frame = self.coin_template_list_frame
+        self._coin_template_cards = {}
+        try:
+            for child in frame.winfo_children():
+                child.destroy()
+            for c in range(4):
+                frame.grid_columnconfigure(c, weight=0, uniform="")
+        except Exception:
+            pass
+        count = len(self.coin_custom_paths)
+        if not count:
+            builtin_count = len(builtin_coin_template_paths())
+            text = (f"当前使用内置金币模板（{builtin_count}张）\n"
+                    "若换了分辨率/窗口大小后认不到金币：点右侧「截屏添加」，"
+                    "框住装备槽里的盟约之币；建议隔几帧再加一张作备用。")
+            empty = tk.Label(
+                frame, text=text, bg=CARD_ALT, fg=MUTED,
+                font=self.f_tiny, justify="center", wraplength=self.px(270 * self._ui_font_scale),
+            )
+            empty.grid(row=0, column=0, columnspan=3, sticky="ew", pady=self.px(16))
+            self.coin_template_empty_label = empty
+            self.btn_coin_builtin.configure(state="disabled")
+            return
+        cols = 3
+        for c in range(cols):
+            frame.grid_columnconfigure(c, weight=1, uniform="coin_templates")
+        for i, p in enumerate(self.coin_custom_paths):
+            photo = self._make_thumb(p) if p.exists() else None
+            if photo is not None:
+                self._thumbnails.append(photo)
+            row, col = divmod(i, cols)
+            card = tk.Frame(frame, bg=CARD_ALT,
+                            highlightthickness=max(1, self.px(2)),
+                            highlightbackground=ACCENT)
+            card.grid(row=row, column=col, sticky="nsew", padx=self.px(3), pady=self.px(3))
+            card.grid_columnconfigure(0, weight=1)
+            if photo is not None:
+                thumb = tk.Label(card, image=photo, bg=CARD_ALT, bd=0)
+                thumb.grid(row=0, column=0, padx=self.px(4), pady=(self.px(4), self.px(2)))
+            else:
+                thumb = tk.Label(card, text="无缩略图", bg=CARD_ALT, fg=MUTED, font=self.f_tiny)
+                thumb.grid(row=0, column=0, padx=self.px(4), pady=(self.px(18), self.px(16)))
+            lbl = tk.Label(card, text=f"自定义 {i + 1}", bg=CARD_ALT, fg=ACCENT,
+                           font=self.f_small, anchor="center", justify="center", padx=self.px(2))
+            lbl.grid(row=1, column=0, sticky="ew", padx=self.px(3))
+            for widget in (card, thumb, lbl):
+                widget.bind("<Button-3>", lambda e, idx=i: self._show_coin_template_menu(idx, e))
+            self._coin_template_cards[i] = {"card": card, "thumb": thumb, "name": lbl}
+        summary = tk.Label(
+            frame, text=f"自定义 {count} 张（已替换内置，不再用内置）· 右键可移除；点右侧「用内置」恢复",
+            bg=CARD_ALT, fg=MUTED, font=self.f_tiny, anchor="w", justify="left",
+            wraplength=self.px(270 * self._ui_font_scale),
+        )
+        summary.grid(row=(count - 1) // cols + 1, column=0, columnspan=cols,
+                     sticky="w", padx=self.px(4), pady=(self.px(1), self.px(4)))
+        self.btn_coin_builtin.configure(state="normal")
 
     def _is_template_enabled(self, index: int) -> bool:
         """模板默认启用；旧配置的 template_enabled 为空时也全部视为启用。"""
@@ -2220,6 +2336,79 @@ class AutoClickerApp:
                          command=lambda: self._toggle_reward_exclude_at(idx))
         menu.add_separator()
         menu.add_command(label="移除这张排除模板", command=lambda: self._remove_reward_exclude_at(idx))
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+
+    # ------------------------------------------------------------------
+    # 金币识别模板：自定义覆盖内置，内置作为默认兜底
+    # ------------------------------------------------------------------
+    def _add_coin_template_paths(self, paths: list[Path], *, copy: bool = True) -> int:
+        added = 0
+        for src in paths:
+            try:
+                src = Path(src)
+                dest = self._copy_template_into_dir(src) if copy else src
+                tpl = core.load_template(dest)  # 验证真的是图片
+                if tpl.width < 16 or tpl.height < 16 or tpl.width > 180 or tpl.height > 180:
+                    raise ValueError(
+                        f"金币模板只有 {tpl.width}×{tpl.height}，尺寸不合适。请只框金币本体（约40~70像素见方，别框整片装备槽）"
+                    )
+                rp = dest.resolve()
+                if rp not in [p.resolve() for p in self.coin_custom_paths]:
+                    self.coin_custom_paths.append(rp)
+                    added += 1
+            except Exception as exc:
+                messagebox.showwarning(
+                    "无法添加金币模板",
+                    f"{Path(src).name}：\n{exc}\n\n请截取当前分辨率/窗口大小下的盟约之币图标本体。",
+                    parent=self.root,
+                )
+        if added:
+            self._refresh_template_tree()
+            self._log(
+                f"已添加 {added} 张自定义金币模板（共 {len(self.coin_custom_paths)} 张）；"
+                "此后只用自定义金币模板，不再使用内置模板。"
+            )
+            self._save_config_silent()
+        return added
+
+    def _add_coin_templates_via_dialog(self) -> None:
+        if self._is_busy_ui():
+            return
+        paths = filedialog.askopenfilenames(
+            parent=self.root,
+            title="添加金币模板（盟约之币）",
+            initialdir=str(self.templates_dir if self.templates_dir.exists() else self.base_dir),
+            filetypes=[("图片", "*.png *.jpg *.jpeg *.bmp *.webp"), ("所有文件", "*.*")],
+        )
+        if paths:
+            self._add_coin_template_paths([Path(p) for p in paths], copy=True)
+
+    def _remove_coin_template_at(self, idx: int) -> None:
+        if self._is_busy_ui() or not (0 <= idx < len(self.coin_custom_paths)):
+            return
+        removed = self.coin_custom_paths.pop(idx)
+        self._refresh_template_tree()
+        self._log(f"已移除自定义金币模板：{removed.name}（剩余 {len(self.coin_custom_paths)} 张）")
+        self._save_config_silent()
+
+    def _use_builtin_coin_templates(self) -> None:
+        if self._is_busy_ui():
+            return
+        if not self.coin_custom_paths:
+            return
+        self.coin_custom_paths.clear()
+        self._refresh_template_tree()
+        self._log(f"已恢复使用内置金币模板（{len(builtin_coin_template_paths())} 张）")
+        self._save_config_silent()
+
+    def _show_coin_template_menu(self, idx: int, event) -> None:
+        if self._is_busy_ui() or not (0 <= idx < len(self.coin_custom_paths)):
+            return
+        menu = tk.Menu(self.root, tearoff=0)
+        menu.add_command(label="移除这张金币模板", command=lambda: self._remove_coin_template_at(idx))
         try:
             menu.tk_popup(event.x_root, event.y_root)
         finally:
@@ -2808,7 +2997,8 @@ class AutoClickerApp:
         if self._is_busy_ui() or self._capture_overlay is not None:
             return
         self._capture_body_index = body_index
-        self._capture_kind = kind if kind in ("operator", "equipment", "reward_exclude") else "operator"
+        self._capture_kind = (kind if kind in ("operator", "equipment", "reward_exclude", "coin")
+                              else "operator")
         self._cancel_countdown(quiet=True)
         self.root.withdraw()
         self.root.after(350, self._show_capture_overlay)
@@ -2837,6 +3027,8 @@ class AutoClickerApp:
                 hint = "拖动框选装备图像（例如商店最左边的驮兽储蓄罐卡片）    松开保存    Esc 取消"
             elif self._capture_body_index is None and self._capture_kind == "reward_exclude":
                 hint = "拖动框选领奖时要排除的干员（框干员头像/名字一带，别带数字）    松开保存    Esc 取消"
+            elif self._capture_body_index is None and self._capture_kind == "coin":
+                hint = "拖动框选装备槽里的盟约之币图标（只框金币本体；建议再截另一帧作备用）    Esc 取消"
             elif self._capture_body_index is None:
                 hint = "拖动框选干员图像（例如商店里的逻各斯卡片）    松开鼠标保存    Esc / 右键取消"
             else:
@@ -2934,7 +3126,9 @@ class AutoClickerApp:
         self._capture_kind = "operator"
         self._restore_after_capture()
         if body_index is None:
-            if capture_kind == "reward_exclude":
+            if capture_kind == "coin":
+                self._add_coin_template_paths([dest], copy=False)
+            elif capture_kind == "reward_exclude":
                 self._add_reward_exclude_paths([dest], copy=False)
             else:
                 self._add_template_paths([dest], copy=False, kind=capture_kind)
