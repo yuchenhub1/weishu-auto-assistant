@@ -242,8 +242,12 @@ class AutoClickerApp:
         self.template_elite_sell: list[bool] = []
         self.template_use_coins: list[bool] = []
         self.template_min_funds: list[int] = []
+        self.reward_exclude_paths: list[Path] = []
+        self.reward_exclude_enabled: list[bool] = []
+        self.reward_exclude_names: list[str] = []
         self._thumbnails: list[ImageTk.PhotoImage] = []
         self._template_cards: dict[int, dict] = {}
+        self._reward_exclude_cards: dict[int, dict] = {}
         self.template_summary_labels: dict[str, tk.Label] = {}
         self.template_empty_labels: dict[str, tk.Label] = {}
         self.template_summary_label: Optional[tk.Label] = None
@@ -271,6 +275,7 @@ class AutoClickerApp:
         # ---- 状态 ----
         self._countdown_job: Optional[str] = None
         self._countdown: Optional[dict] = None
+        self._log_history: list[str] = []
         self._hotkey_capture: Optional[str] = None
         self._capture_overlay: Optional[tk.Toplevel] = None
         self._capture_photo: Optional[ImageTk.PhotoImage] = None
@@ -756,6 +761,9 @@ class AutoClickerApp:
         self.equipment_template_list_frame = tk.Frame(
             sub, bg=CARD_ALT, highlightthickness=1, highlightbackground=BORDER,
         )
+        self.reward_exclude_list_frame = tk.Frame(
+            sub, bg=CARD_ALT, highlightthickness=1, highlightbackground=BORDER,
+        )
         self.template_list_frame = self.operator_template_list_frame  # 兼容旧代码/旧探针
         group_specs = [
             ("干员图像识别", "自动买牌 / 卖牌 / 奖励选择",
@@ -787,6 +795,27 @@ class AutoClickerApp:
                              small=True, padx=10, pady=3)
             b.pack(fill="x", pady=(0, px(3)))
             self._register_config_widget(b)
+
+        # 精锐奖励排除名单：独立于买牌模板，领奖时只避开这里启用的干员。
+        excl_head = tk.Frame(sub, bg=CARD)
+        excl_head.grid(row=4, column=0, sticky="w", pady=(px(10), px(2)))
+        tk.Label(excl_head, text="精锐奖励·排除干员", bg=CARD, fg=TEXT,
+                 font=self.f_body_bold).pack(side="left")
+        tk.Label(excl_head, text="领奖三选一时避开这些干员", bg=CARD, fg=MUTED,
+                 font=self.f_small).pack(side="left", padx=(px(6), 0))
+        self.reward_exclude_list_frame.grid(row=5, column=0, sticky="nsew")
+        self.reward_exclude_list_frame.grid_columnconfigure(0, weight=1)
+        excl_btns = tk.Frame(sub, bg=CARD)
+        excl_btns.grid(row=5, column=1, sticky="n", padx=(px(8), 0))
+        b = self._button(excl_btns, "添加...", self._add_reward_exclude_via_dialog,
+                         small=True, padx=10, pady=3)
+        b.pack(fill="x", pady=(0, px(3)))
+        self._register_config_widget(b)
+        b = self._button(excl_btns, "截屏添加",
+                         lambda: self._capture_template("reward_exclude"),
+                         small=True, padx=10, pady=3)
+        b.pack(fill="x", pady=(0, px(3)))
+        self._register_config_widget(b)
         # 匹配阈值
         lbl = self._label(body, "匹配阈值")
         lbl.grid(row=1, column=0, sticky="w")
@@ -1073,8 +1102,15 @@ class AutoClickerApp:
         # ---------------- 日志 ----------------
         log_wrap = tk.Frame(self.content, bg=BG)
         log_wrap.pack(fill="both", expand=True, padx=px(14), pady=(px(6), px(14)))
-        tk.Label(log_wrap, text="运行日志", bg=BG, fg=MUTED, font=self.f_section,
-                 anchor="w").pack(fill="x", padx=px(4), pady=(0, px(3)))
+        log_head = tk.Frame(log_wrap, bg=BG)
+        log_head.pack(fill="x", padx=px(4), pady=(0, px(3)))
+        tk.Label(log_head, text="运行日志", bg=BG, fg=MUTED, font=self.f_section,
+                 anchor="w").pack(side="left")
+        self.btn_export_log = self._button(
+            log_head, "导出日志", self._export_log, kind="ghost", small=True,
+            padx=8, pady=2,
+        )
+        self.btn_export_log.pack(side="right")
         text_wrap = tk.Frame(log_wrap, bg=CARD, highlightthickness=1, highlightbackground=BORDER)
         text_wrap.pack(fill="both", expand=True)
         self.log_text = tk.Text(
@@ -1218,6 +1254,14 @@ class AutoClickerApp:
             max(0, int(self.template_min_funds[i])) if i < len(self.template_min_funds) else 0
             for i in range(len(self.template_paths))
         ]
+        cfg.reward_exclude_templates = [str(p) for p in self.reward_exclude_paths]
+        cfg.reward_exclude_enabled = [
+            self._is_reward_exclude_enabled(i) for i in range(len(self.reward_exclude_paths))
+        ]
+        cfg.reward_exclude_names = [
+            str(self.reward_exclude_names[i]) if i < len(self.reward_exclude_names) else ""
+            for i in range(len(self.reward_exclude_paths))
+        ]
         region_text = self.var_region.get().strip()
         if region_text:
             l, t, w, h = core.parse_region_text(region_text)
@@ -1282,6 +1326,9 @@ class AutoClickerApp:
         cfg.template_bodies = [
             self._relative_template_path(Path(p)) if str(p).strip() else ""
             for p in self.template_bodies
+        ]
+        cfg.reward_exclude_templates = [
+            self._relative_template_path(p) for p in self.reward_exclude_paths
         ]
         # 内置金币模板每次从资源目录取，不把 exe 临时解包目录写进配置。
         cfg.coin_templates = []
@@ -1409,6 +1456,19 @@ class AutoClickerApp:
                 max(0, int(cfg.template_min_funds[i])) if i < len(cfg.template_min_funds) else 0
             )
             self.template_kind.append(cfg.template_kind_at(i))
+        self.reward_exclude_paths = []
+        self.reward_exclude_enabled = []
+        self.reward_exclude_names = []
+        for i, item in enumerate(cfg.reward_exclude_templates):
+            p = Path(item)
+            p = (self.base_dir / p) if not p.is_absolute() else p
+            self.reward_exclude_paths.append(p.resolve())
+            self.reward_exclude_enabled.append(
+                bool(cfg.reward_exclude_enabled[i]) if i < len(cfg.reward_exclude_enabled) else True
+            )
+            self.reward_exclude_names.append(
+                str(cfg.reward_exclude_names[i]) if i < len(cfg.reward_exclude_names) else ""
+            )
         self._refresh_template_tree()
         self._refresh_hotkey_labels()
         self._on_threshold_changed()
@@ -1433,6 +1493,7 @@ class AutoClickerApp:
     def _refresh_template_tree(self) -> None:
         self._thumbnails = []
         self._template_cards = {}
+        self._reward_exclude_cards = {}
         self.template_summary_labels = {}
         self.template_empty_labels = {}
         self.template_summary_label = None
@@ -1527,6 +1588,83 @@ class AutoClickerApp:
             self.template_summary_labels[kind] = summary
             if kind == "operator":
                 self.template_summary_label = summary
+        self._refresh_reward_exclude_tree()
+
+    def _refresh_reward_exclude_tree(self) -> None:
+        """绘制「领奖时排除的干员」独立名单（不使用主买牌模板的数组下标）。"""
+        frame = self.reward_exclude_list_frame
+        self._reward_exclude_cards = {}
+        try:
+            for child in frame.winfo_children():
+                child.destroy()
+            for c in range(4):
+                frame.grid_columnconfigure(c, weight=0, uniform="")
+        except Exception:
+            pass
+        count = len(self.reward_exclude_paths)
+        if not count:
+            empty = tk.Label(
+                frame, text="还没有排除的干员\n点右侧「添加...」或「截屏添加」",
+                bg=CARD_ALT, fg=MUTED, font=self.f_tiny, justify="center",
+            )
+            empty.grid(row=0, column=0, columnspan=3, sticky="ew", pady=self.px(20))
+            self.reward_exclude_empty_label = empty
+            return
+        cols = 3
+        for c in range(cols):
+            frame.grid_columnconfigure(c, weight=1, uniform="reward_exclude")
+        for pos, i in enumerate(range(count)):
+            p = self.reward_exclude_paths[i]
+            photo = self._make_thumb(p) if p.exists() else None
+            if photo is not None:
+                self._thumbnails.append(photo)
+            enabled = self._is_reward_exclude_enabled(i)
+            row, col = divmod(pos, cols)
+            card = tk.Frame(
+                frame, bg=CARD_ALT,
+                highlightthickness=max(1, self.px(2 if enabled else 1)),
+                highlightbackground=WARN if enabled else BORDER,
+            )
+            card.grid(row=row, column=col, sticky="nsew", padx=self.px(3), pady=self.px(3))
+            card.grid_columnconfigure(0, weight=1)
+            if photo is not None:
+                thumb = tk.Label(card, image=photo, bg=CARD_ALT, bd=0, cursor="hand2")
+                thumb.grid(row=0, column=0, padx=self.px(4), pady=(self.px(4), self.px(2)))
+            else:
+                thumb = tk.Label(card, text="无缩略图", bg=CARD_ALT, fg=MUTED,
+                                 font=self.f_tiny, cursor="hand2")
+                thumb.grid(row=0, column=0, padx=self.px(4), pady=(self.px(18), self.px(16)))
+            name = self._reward_exclude_name(i)
+            if len(name) > 7:
+                name = name[:6] + "…"
+            label_text = ("✕ 排除 " if enabled else "○ 已停用 ") + name
+            lbl = tk.Label(card, text=label_text, bg=CARD_ALT,
+                           fg=WARN if enabled else MUTED, font=self.f_small,
+                           anchor="center", justify="center", cursor="hand2", padx=self.px(2))
+            lbl.grid(row=1, column=0, sticky="ew", padx=self.px(3))
+            for widget in (card, thumb, lbl):
+                widget.bind("<Button-1>", lambda _e, idx=i: self._toggle_reward_exclude_at(idx))
+                widget.bind("<Button-3>", lambda e, idx=i: self._show_reward_exclude_menu(idx, e))
+            self._reward_exclude_cards[i] = {"card": card, "thumb": thumb, "name": lbl}
+        enabled_count = sum(1 for i in range(count) if self._is_reward_exclude_enabled(i))
+        summary = tk.Label(
+            frame, text=f"已启用排除 {enabled_count}/{count} · 点卡片启用/停用；右键可改名/移除",
+            bg=CARD_ALT, fg=MUTED, font=self.f_tiny, anchor="w", justify="left",
+            wraplength=self.px(270 * self._ui_font_scale),
+        )
+        summary.grid(row=(count - 1) // cols + 1, column=0, columnspan=cols,
+                     sticky="w", padx=self.px(4), pady=(self.px(1), self.px(4)))
+
+    def _is_reward_exclude_enabled(self, index: int) -> bool:
+        if index < 0 or index >= len(self.reward_exclude_paths):
+            return False
+        return (bool(self.reward_exclude_enabled[index])
+                if index < len(self.reward_exclude_enabled) else True)
+
+    def _reward_exclude_name(self, index: int) -> str:
+        alias = (str(self.reward_exclude_names[index]).strip()
+                 if index < len(self.reward_exclude_names) else "")
+        return alias or self.reward_exclude_paths[index].stem
 
     def _is_template_enabled(self, index: int) -> bool:
         """模板默认启用；旧配置的 template_enabled 为空时也全部视为启用。"""
@@ -1990,6 +2128,102 @@ class AutoClickerApp:
         if not paths:
             return
         self._add_template_paths([Path(p) for p in paths], copy=True, kind=kind)
+
+    # ------------------------------------------------------------------
+    # 领奖排除名单：独立的干员模板列表，不改买牌模板
+    # ------------------------------------------------------------------
+    def _add_reward_exclude_paths(self, paths: list[Path], *, copy: bool = True) -> int:
+        added = 0
+        for src in paths:
+            try:
+                src = Path(src)
+                dest = self._copy_template_into_dir(src) if copy else src
+                core.load_template(dest)  # 验证真的是图片
+                rp = dest.resolve()
+                if rp not in [p.resolve() for p in self.reward_exclude_paths]:
+                    self.reward_exclude_paths.append(rp)
+                    self.reward_exclude_enabled.append(True)
+                    self.reward_exclude_names.append("")
+                    added += 1
+            except Exception as exc:
+                messagebox.showwarning(
+                    "无法添加领奖排除干员",
+                    f"{Path(src).name}：\n{exc}\n\n请截取干员卡片的头像/名字区域，不要带会变化的数字或高亮背景。",
+                    parent=self.root,
+                )
+        if added:
+            self._refresh_template_tree()
+            self._log(f"已添加 {added} 张领奖排除干员模板（共 {len(self.reward_exclude_paths)} 张）")
+            self._save_config_silent()
+        return added
+
+    def _add_reward_exclude_via_dialog(self) -> None:
+        if self._is_busy_ui():
+            return
+        paths = filedialog.askopenfilenames(
+            parent=self.root,
+            title="添加领奖时排除的干员模板",
+            initialdir=str(self.templates_dir if self.templates_dir.exists() else self.base_dir),
+            filetypes=[("图片", "*.png *.jpg *.jpeg *.bmp *.webp"), ("所有文件", "*.*")],
+        )
+        if paths:
+            self._add_reward_exclude_paths([Path(p) for p in paths], copy=True)
+
+    def _toggle_reward_exclude_at(self, idx: int) -> None:
+        if self._is_busy_ui() or not (0 <= idx < len(self.reward_exclude_paths)):
+            return
+        while len(self.reward_exclude_enabled) < len(self.reward_exclude_paths):
+            self.reward_exclude_enabled.append(True)
+        self.reward_exclude_enabled[idx] = not self.reward_exclude_enabled[idx]
+        enabled = self._is_reward_exclude_enabled(idx)
+        self._refresh_template_tree()
+        self._log(("已启用领奖排除" if enabled else "已停用领奖排除")
+                  + f"：{self._reward_exclude_name(idx)}")
+        self._save_config_silent()
+
+    def _rename_reward_exclude(self, idx: int) -> None:
+        if self._is_busy_ui() or not (0 <= idx < len(self.reward_exclude_paths)):
+            return
+        current = self.reward_exclude_names[idx] if idx < len(self.reward_exclude_names) else ""
+        new_name = simpledialog.askstring(
+            "重命名排除干员",
+            f"给要排除的「{self.reward_exclude_paths[idx].stem}」起个方便看的名（留空恢复文件名）：",
+            initialvalue=current, parent=self.root,
+        )
+        if new_name is None:
+            return
+        while len(self.reward_exclude_names) < len(self.reward_exclude_paths):
+            self.reward_exclude_names.append("")
+        self.reward_exclude_names[idx] = " ".join(str(new_name).split())
+        self._refresh_template_tree()
+        self._save_config_silent()
+
+    def _remove_reward_exclude_at(self, idx: int) -> None:
+        if self._is_busy_ui() or not (0 <= idx < len(self.reward_exclude_paths)):
+            return
+        removed = self.reward_exclude_paths.pop(idx)
+        if idx < len(self.reward_exclude_enabled):
+            self.reward_exclude_enabled.pop(idx)
+        if idx < len(self.reward_exclude_names):
+            self.reward_exclude_names.pop(idx)
+        self._refresh_template_tree()
+        self._log(f"已移除领奖排除干员：{removed.name}（剩余 {len(self.reward_exclude_paths)} 张）")
+        self._save_config_silent()
+
+    def _show_reward_exclude_menu(self, idx: int, event) -> None:
+        if self._is_busy_ui() or not (0 <= idx < len(self.reward_exclude_paths)):
+            return
+        enabled = self._is_reward_exclude_enabled(idx)
+        menu = tk.Menu(self.root, tearoff=0)
+        menu.add_command(label="重命名…", command=lambda: self._rename_reward_exclude(idx))
+        menu.add_command(label="停用这项排除" if enabled else "启用这项排除",
+                         command=lambda: self._toggle_reward_exclude_at(idx))
+        menu.add_separator()
+        menu.add_command(label="移除这张排除模板", command=lambda: self._remove_reward_exclude_at(idx))
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
 
     # ------------------------------------------------------------------
     # 热键
@@ -2574,7 +2808,7 @@ class AutoClickerApp:
         if self._is_busy_ui() or self._capture_overlay is not None:
             return
         self._capture_body_index = body_index
-        self._capture_kind = "equipment" if kind == "equipment" else "operator"
+        self._capture_kind = kind if kind in ("operator", "equipment", "reward_exclude") else "operator"
         self._cancel_countdown(quiet=True)
         self.root.withdraw()
         self.root.after(350, self._show_capture_overlay)
@@ -2601,6 +2835,8 @@ class AutoClickerApp:
             # 顶部操作提示
             if self._capture_body_index is None and self._capture_kind == "equipment":
                 hint = "拖动框选装备图像（例如商店最左边的驮兽储蓄罐卡片）    松开保存    Esc 取消"
+            elif self._capture_body_index is None and self._capture_kind == "reward_exclude":
+                hint = "拖动框选领奖时要排除的干员（框干员头像/名字一带，别带数字）    松开保存    Esc 取消"
             elif self._capture_body_index is None:
                 hint = "拖动框选干员图像（例如商店里的逻各斯卡片）    松开鼠标保存    Esc / 右键取消"
             else:
@@ -2698,7 +2934,10 @@ class AutoClickerApp:
         self._capture_kind = "operator"
         self._restore_after_capture()
         if body_index is None:
-            self._add_template_paths([dest], copy=False, kind=capture_kind)
+            if capture_kind == "reward_exclude":
+                self._add_reward_exclude_paths([dest], copy=False)
+            else:
+                self._add_template_paths([dest], copy=False, kind=capture_kind)
         else:
             self._set_template_body(body_index, dest, copy=False)
 
@@ -2911,9 +3150,12 @@ class AutoClickerApp:
     # ------------------------------------------------------------------
     def _append_log(self, line: str) -> None:
         ts = time.strftime("%H:%M:%S")
+        formatted = f"[{ts}] {line}"
+        # Keep the complete session history for export; the on-screen box only shows the latest ~500 lines.
+        self._log_history.append(formatted)
         try:
             self.log_text.configure(state="normal")
-            self.log_text.insert("end", f"[{ts}] {line}\n")
+            self.log_text.insert("end", formatted + "\n")
             # 只保留最近 500 行
             line_count = int(self.log_text.index("end-1c").split(".")[0])
             if line_count > 520:
@@ -2925,6 +3167,44 @@ class AutoClickerApp:
 
     def _log(self, message: str) -> None:
         self._append_log(message)
+
+    def _export_log(self) -> None:
+        """把本次启动以来的完整运行日志另存为 UTF-8 文本，方便反馈问题。"""
+        default_name = f"卫戍自动倒转助手_运行日志_{time.strftime('%Y%m%d_%H%M%S')}.txt"
+        initial_dir = self.base_dir / "logs"
+        try:
+            initial_dir.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            initial_dir = self.base_dir
+        path = filedialog.asksaveasfilename(
+            parent=self.root,
+            title="导出运行日志",
+            initialdir=str(initial_dir),
+            initialfile=default_name,
+            defaultextension=".txt",
+            filetypes=[("文本文件", "*.txt"), ("所有文件", "*.*")],
+        )
+        if not path:
+            return
+        lines = list(self._log_history)
+        exported_at = time.strftime("%Y-%m-%d %H:%M:%S")
+        body = "\n".join(lines)
+        text = (
+            f"卫戍自动倒转助手 v{VERSION} 运行日志\n"
+            f"导出时间：{exported_at}\n"
+            f"本次启动以来共 {len(lines)} 行\n"
+            + "=" * 56 + "\n"
+            + body
+            + ("\n" if body else "")
+        )
+        try:
+            Path(path).write_text(text, encoding="utf-8-sig")
+        except Exception as exc:  # noqa: BLE001 - show the real filesystem error to the user
+            self._log(f"导出运行日志失败：{exc}")
+            messagebox.showerror("导出日志失败", f"没能保存日志文件：\n{exc}", parent=self.root)
+            return
+        self._log(f"运行日志已导出（{len(lines)} 行）：{path}")
+        messagebox.showinfo("日志已导出", f"已导出 {len(lines)} 行运行日志：\n{path}", parent=self.root)
 
     # ------------------------------------------------------------------
     # 键盘 / 事件绑定 / 配置更新事件

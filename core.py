@@ -23,7 +23,7 @@ import cv2
 import numpy as np
 
 APP_NAME = "卫戍自动倒转助手"
-VERSION = "2.11.0"
+VERSION = "2.11.1"
 
 # ---------------------------------------------------------------------------
 # 数据结构
@@ -58,6 +58,10 @@ class MatchResult:
     @property
     def center(self) -> tuple[int, int]:
         return (self.x + self.template_width // 2, self.y + self.template_height // 2)
+
+
+class RewardOptionsExcluded(RuntimeError):
+    """Reward screen was recognised, but every one of its three choices is excluded."""
 
 
 @dataclass
@@ -108,6 +112,10 @@ class ClickerConfig:
     reward_enabled: bool = True      # 自动处理精锐后的晋升奖励弹窗
     reward_match_threshold: float = 0.82  # 奖励选项里匹配"启用目标干员"的分数门槛
     reward_confirm_delay_ms: int = 800    # 先等画面停稳并复核，再决定选哪一个
+    # ---- 领精锐奖励时主动避开的干员（独立于上面的买牌模板） ----
+    reward_exclude_templates: list[str] = field(default_factory=list)
+    reward_exclude_enabled: list[bool] = field(default_factory=list)
+    reward_exclude_names: list[str] = field(default_factory=list)
 
     # ---- 买后立即卖 ----
     # 以下列表与 templates 一一对应，缺省/长度不足时按“无/未启用”处理。
@@ -205,6 +213,12 @@ class ClickerConfig:
                     value = [str(x) for x in (value or [])]
                 elif key == "money_templates":
                     value = [str(x) for x in (value or [])]
+                elif key == "reward_exclude_templates":
+                    value = [str(x) for x in (value or [])]
+                elif key == "reward_exclude_names":
+                    value = [str(x) for x in (value or [])]
+                elif key == "reward_exclude_enabled":
+                    value = [bool(x) for x in (value or [])]
                 elif key in ("relative_to_window", "foreground_only", "corner_stop", "single_trigger",
                              "verify_click", "coin_sell_use_drag", "stop_on_error",
                              "reward_enabled"):
@@ -254,6 +268,11 @@ class ClickerConfig:
         """返回已开启“买后自动用金币”的模板下标；旧配置默认全关。"""
         flags = self.template_use_coins
         return [i for i in range(len(self.templates)) if i < len(flags) and bool(flags[i])]
+
+    def enabled_reward_exclude_indices(self) -> list[int]:
+        """返回领奖时要主动避开的干员模板下标；旧配置缺 enabled 列表时全部视为启用。"""
+        return [i for i in range(len(self.reward_exclude_templates))
+                if i >= len(self.reward_exclude_enabled) or bool(self.reward_exclude_enabled[i])]
 
     # ---- 校验 ----
     def region_tuple(self) -> Optional[tuple[int, int, int, int]]:
@@ -583,8 +602,10 @@ def find_reward_option_centers(shot: np.ndarray) -> list[tuple[int, int]]:
     """在商店区域截图里找「精锐晋升奖励」的三个免费选项（0 费徽章）。
 
     奖励界面长得像商店，但只有右半边三个选项，每个右上角都有青绿色的 0。
-    先按颜色找这些青绿色小数字，再要求至少有 3 个圆心在同一行 —— 这样普通
-    商店的金色 3/4 费徽章、战斗特效都不会被误当成奖励界面。
+    先按颜色找这些青绿色小数字，再要求它们组成**真实的奖励页布局**：
+    恰好 3 个、都在画面上部靠右、在同一行且左右等距。普通商店里成排的绿色
+    等阶小标（III 等）曾经被旧版“≥3 个同一行”条件误认成奖励页，导致默认
+    点击最左边而乱买牌/死循环，所以这里宁可认不出，也不能把普通画面当奖励。
     返回按 x 从左到右排序的圆心（相对于 shot）。
     """
     if shot is None or shot.ndim != 3 or shot.shape[0] < 50 or shot.shape[1] < 200:
@@ -608,14 +629,58 @@ def find_reward_option_centers(shot: np.ndarray) -> list[tuple[int, int]]:
                          int(round(float(centroids[i][1])))))
     if len(dots) < 3:
         return []
-    best_row: list[tuple[int, int]] = []
-    for _x, y in dots:
+    h, w = shot.shape[:2]
+    # 用不同的 y 值各试一行；必须恰好3个。4个（或更多）不在奖励页，直接不认。
+    for _x, y in sorted(set(dots), key=lambda p: (p[1], p[0])):
         row = sorted(p for p in dots if abs(p[1] - y) <= 10)
-        if len(row) > len(best_row):
-            best_row = row
-    if len(best_row) < 3 or best_row[-1][0] - best_row[0][0] < 120:
-        return []
-    return best_row
+        if len(row) != 3:
+            continue
+        xs = [p[0] for p in row]
+        # 真实奖励三选一在商店区域右侧、靠近顶部；普通商店的等阶标多在下方队伍里。
+        if xs[0] < w * 0.55 or xs[-1] > w * 0.995:
+            continue
+        if sum(p[1] for p in row) / 3.0 > h * 0.22:
+            continue
+        # 三张奖励卡等宽等距，徽章圆心也应近似等距；三个随机绿点不能凑巧蒙混过关。
+        gap1 = xs[1] - xs[0]
+        gap2 = xs[2] - xs[1]
+        if abs(gap1 - gap2) > max(4, int(round((gap1 + gap2) / 2.0 * 0.04))):
+            continue
+        span = xs[2] - xs[0]
+        if not (w * 0.22 <= span <= w * 0.42):
+            continue
+        return row
+    return []
+
+
+def match_reward_options(shot: np.ndarray,
+                         templates: Sequence[TemplateImage],
+                         centers: Sequence[tuple[int, int]]) -> list[MatchResult]:
+    """把一组模板分别匹配到三个奖励选项，返回每个选项上的最佳匹配。
+
+    奖励选项的卡面中心可由青绿色0费徽章的位置推算：徽章往左62px、往下264px
+    就是卡面中部的可点击位置（现有 reward_target 测试模板的实测匹配中心也
+    落在同一张卡的范围内）。普通商店/场上其它位置的强匹配不会算到选项上。
+    template_index 是传入 templates 的下标；没有匹配时保持 -1 / score=0。
+    """
+    results = [MatchResult() for _ in centers]
+    if shot is None or not templates or len(centers) != 3:
+        return results
+    expected_x = [x - 62 for x, _y in centers]
+    pitch = max(1.0, (expected_x[-1] - expected_x[0]) / 2.0)
+    max_dy = max(140.0, shot.shape[0] * 0.45)
+    for idx, template in enumerate(templates):
+        r = match_one(shot, template)
+        r.template_index = idx
+        cx, cy = r.center
+        k = min(range(len(centers)), key=lambda i: abs(cx - expected_x[i]))
+        if abs(cx - expected_x[k]) > pitch * 0.50:
+            continue
+        if abs(cy - (centers[k][1] + 264)) > max_dy:
+            continue
+        if r.score > results[k].score:
+            results[k] = r
+    return results
 
 
 def verify_same_match(first: MatchResult, check: MatchResult, threshold: float) -> bool:
@@ -1170,11 +1235,15 @@ class Engine(threading.Thread):
     def _handle_reward_screen(self, cfg: ClickerConfig, shot: np.ndarray,
                               region: tuple[int, int, int, int],
                               templates: Sequence[TemplateImage],
-                              labels: Sequence[str] = ()) -> bool:
+                              labels: Sequence[str] = (),
+                              excluded_templates: Sequence[TemplateImage] = (),
+                              excluded_labels: Sequence[str] = ()) -> bool:
         """如果当前是「精锐晋升奖励」选择界面，就选一个并点两下确认。
 
         返回 False 表示当前画面不是奖励界面（调用方继续正常流程）。
-        有启用的目标干员就优先选它；没有就选最左边第一个（0 费）。
+        先在三个选项里按 excluded_templates 排除不想领的干员；剩余选项中有启用的
+        目标干员就优先选分数最高者，否则选剩余最左边的。三个都被排除时不点击并抛
+        RewardOptionsExcluded，避免误领。
         """
         centers = find_reward_option_centers(shot)
         if not centers:
@@ -1195,11 +1264,37 @@ class Engine(threading.Thread):
                 self._log("晋升奖励：复核时选项界面已经消失，不点击。")
                 return True
             self._log(f"晋升奖励：复核仍有 {len(centers)} 个0费选项，开始看牌。")
-        match = best_match(shot, templates) if templates else MatchResult()
-        has_target = (
-            match.template_index >= 0
-            and match.score >= cfg.reward_match_threshold
-        )
+        threshold = float(cfg.reward_match_threshold)
+        match = MatchResult()
+        banned: dict[int, str] = {}
+        if excluded_templates:
+            excluded_hits = match_reward_options(shot, excluded_templates, centers)
+            for k, hit in enumerate(excluded_hits):
+                if hit.template_index < 0 or hit.score < threshold:
+                    continue
+                label = (excluded_labels[hit.template_index]
+                         if hit.template_index < len(excluded_labels)
+                         else Path(excluded_templates[hit.template_index].path).name)
+                banned[k] = label
+                self._log(
+                    f"晋升奖励：左边数第{k + 1}个选项命中排除干员「{label}」"
+                    f"（匹配 {hit.score:.3f}）→ 跳过。"
+                )
+        allowed = [k for k in range(len(centers)) if k not in banned]
+        if not allowed:
+            raise RewardOptionsExcluded(
+                "晋升奖励：三个选项都在排除名单里，没有可领取的选项；"
+                "程序没有点击，已停止。请减少排除模板或手动处理这次奖励。"
+            )
+
+        option_matches = (match_reward_options(shot, templates, centers)
+                          if templates else [MatchResult() for _ in centers])
+        for k in allowed:
+            r = option_matches[k]
+            if (r.template_index >= 0 and r.score >= threshold
+                    and (match.template_index < 0 or r.score > match.score)):
+                match = r
+        has_target = match.template_index >= 0
         if has_target:
             click_x = region[0] + match.center[0] + cfg.offset_x
             click_y = region[1] + match.center[1] + cfg.offset_y
@@ -1211,16 +1306,25 @@ class Engine(threading.Thread):
                 f" → 点击 ({click_x}, {click_y}) ×2"
             )
         else:
-            zero_x, zero_y = centers[0]
-            # 0 费徽章在卡片右上角；往下、往左一点就是卡面正中。
-            # 这个换算来自 2130 / 2126 两段录屏（2324~2330 宽窗口）。
+            chosen_k = allowed[0]
+            zero_x, zero_y = centers[chosen_k]
+            # 0 费徽章在卡片右上角；三张卡等距并排，往左62、往下264就是对应卡面中部。
             click_x = region[0] + zero_x - 62 + cfg.offset_x
             click_y = region[1] + zero_y + 264 + cfg.offset_y
-            extra = (f"（最高候选 {match.score:.3f} 未达 "
-                     f"{cfg.reward_match_threshold:.2f}）" if templates else "")
+            if excluded_templates:
+                extra = (f"（未被排除的启用目标均未达 {threshold:.2f}）"
+                         if templates else "（已跳过被排除的干员）")
+            else:
+                highest = max((r.score for r in option_matches), default=0.0)
+                extra = (f"（最高候选 {highest:.3f} 未达 "
+                         f"{threshold:.2f}）" if templates else "")
+            if chosen_k == 0:
+                choice = "默认选最左边第1个"
+            else:
+                choice = f"最左边第1个已排除，默认选左边数第{chosen_k + 1}个"
             self._log(
                 f"晋升奖励：检测到 {len(centers)} 个0费选项，没有当前启用的目标{extra}"
-                f" → 默认选最左边第1个，点击 ({click_x}, {click_y}) ×2"
+                f" → {choice}，点击 ({click_x}, {click_y}) ×2"
             )
 
         if (cfg.foreground_only and cfg.target_window.strip()
@@ -1254,7 +1358,9 @@ class Engine(threading.Thread):
                            use_coins: bool = False,
                            coin_templates: Sequence[TemplateImage] = (),
                            all_templates: Sequence[TemplateImage] = (),
-                           template_labels: Sequence[str] = ()) -> bool:
+                           template_labels: Sequence[str] = (),
+                           reward_exclude_templates: Sequence[TemplateImage] = (),
+                           reward_exclude_labels: Sequence[str] = ()) -> bool:
         """买完后：在备战区找本体 → 点击选中 → 按出售键 → 确认本体消失。
 
         返回 True 表示完成；False 表示收到了停止请求。找不到本体 /
@@ -1288,7 +1394,8 @@ class Engine(threading.Thread):
             reward_region, _b, _o = self.screen_geometry()
             reward_shot = self.backend.grab(reward_region)
             if self._handle_reward_screen(cfg, reward_shot, reward_region,
-                                         all_templates, template_labels):
+                                         all_templates, template_labels,
+                                         reward_exclude_templates, reward_exclude_labels):
                 if self._stop_event.is_set():
                     return False
 
@@ -1469,6 +1576,19 @@ class Engine(threading.Thread):
             ]
             operator_templates = [templates[local_i] for local_i in operator_local_indices]
             operator_labels = [template_labels[local_i] for local_i in operator_local_indices]
+            # 「领奖时排除干员」是独立于买牌模板的另一组图；只在自动处理晋升奖励时使用。
+            reward_exclude_templates: list[TemplateImage] = []
+            reward_exclude_labels: list[str] = []
+            if cfg.reward_enabled:
+                for i in cfg.enabled_reward_exclude_indices():
+                    p = cfg.reward_exclude_templates[i]
+                    try:
+                        reward_exclude_templates.append(load_template(p))
+                    except Exception as exc:
+                        raise ValueError(f"「领奖排除干员」模板无法使用（{Path(p).name}）：{exc}") from exc
+                    alias = (str(cfg.reward_exclude_names[i]).strip()
+                             if i < len(cfg.reward_exclude_names) else "")
+                    reward_exclude_labels.append(alias or Path(p).stem)
             money_min_funds = [
                 max(0, int(cfg.template_min_funds[i]))
                 if i < len(cfg.template_min_funds) else 0
@@ -1539,6 +1659,11 @@ class Engine(threading.Thread):
                     cfg.click_interval_ms, cfg.detect_interval_ms, cfg.threshold, template_desc
                 )
             )
+            if reward_exclude_templates:
+                self._log(
+                    "领奖排除干员已启用：" + "、".join(reward_exclude_labels)
+                    + "（三选一里命中这些模板的选项会跳过）"
+                )
             if auto_sell_bodies:
                 sell_key = str(cfg.sell_key).strip().upper()
                 sell_how = ("用完金币后拖到右下角出售；其他模板按 "
@@ -1604,7 +1729,10 @@ class Engine(threading.Thread):
                     if cfg.reward_enabled:
                         try:
                             reward_handled = self._handle_reward_screen(
-                                cfg, shot, region, operator_templates, operator_labels)
+                                cfg, shot, region, operator_templates, operator_labels,
+                                reward_exclude_templates, reward_exclude_labels)
+                        except RewardOptionsExcluded:
+                            raise
                         except Exception as exc:  # noqa: BLE001 - 单次奖励处理失败
                             if cfg.stop_on_error:
                                 raise
@@ -1615,6 +1743,11 @@ class Engine(threading.Thread):
                             next_click = now3
                             continue
                         if reward_handled:
+                            # F9 may arrive in the middle of reward confirmation. _handle_reward_screen
+                            # returns True on interruption so callers know it saw the screen, but that is
+                            # NOT proof the choice was completed. Never claim reward / start selling after stop.
+                            if self._stop_event.is_set():
+                                break
                             elite_idx = last_bought_local
                             last_bought_local = None
                             if elite_idx is not None and elite_idx in elite_sell_bodies:
@@ -1629,7 +1762,11 @@ class Engine(threading.Thread):
                                         coin_templates=coin_templates,
                                         all_templates=operator_templates,
                                         template_labels=operator_labels,
+                                        reward_exclude_templates=reward_exclude_templates,
+                                        reward_exclude_labels=reward_exclude_labels,
                                     )
+                                except RewardOptionsExcluded:
+                                    raise
                                 except Exception as exc:  # noqa: BLE001 - 单次买后处理失败
                                     if cfg.stop_on_error:
                                         raise
@@ -1815,7 +1952,11 @@ class Engine(threading.Thread):
                                     coin_templates=coin_templates,
                                     all_templates=operator_templates,
                                     template_labels=operator_labels,
+                                    reward_exclude_templates=reward_exclude_templates,
+                                    reward_exclude_labels=reward_exclude_labels,
                                 )
+                            except RewardOptionsExcluded:
+                                raise
                             except Exception as exc:  # noqa: BLE001 - 单次买后处理失败
                                 if cfg.stop_on_error:
                                     raise
