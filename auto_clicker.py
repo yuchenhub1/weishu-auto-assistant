@@ -13,7 +13,6 @@ from __future__ import annotations
 import os
 import queue
 import shutil
-import subprocess
 import sys
 import time
 import traceback
@@ -28,6 +27,14 @@ import numpy as np
 from PIL import Image, ImageGrab, ImageTk
 
 import core
+import viewport
+import diagnostics
+import bench_editor
+import front_library
+import region_editor
+import regions
+import reward_bench
+import stack_cards
 import winapi
 from core import ClickerConfig, Engine, EngineState, VERSION
 
@@ -236,6 +243,8 @@ class AutoClickerApp:
         self.ui_font_buttons: dict[float, tk.Button] = {}
 
         self.backend = winapi.WindowsBackend()
+        self.strategy={}
+        self.last_engine215=None
         self.engine: Optional[Engine] = None
         self._engine_generation = 0
         self.events: "queue.Queue[tuple[str, object]]" = queue.Queue()
@@ -248,6 +257,9 @@ class AutoClickerApp:
         self.template_elite_sell: list[bool] = []
         self.template_use_coins: list[bool] = []
         self.template_min_funds: list[int] = []
+        self.template_roles=[]
+        self.fund_cycle=False
+        self.fund_low,self.fund_high=20,90
         self.reward_exclude_paths: list[Path] = []
         self.reward_exclude_enabled: list[bool] = []
         self.reward_exclude_names: list[str] = []
@@ -276,8 +288,6 @@ class AutoClickerApp:
         self._money_digit_threshold = 0.80
         self._capture_body_index: Optional[int] = None
         self._capture_kind: str = "operator"
-        self._elevation_relaunching = False
-        self._elevation_prompt_count = 0
         self._bench_calib_first: Optional[tuple[int, int]] = None
         self._coin_calib_first: Optional[tuple[int, int]] = None
         self._money_calib_first: Optional[tuple[int, int]] = None
@@ -288,6 +298,12 @@ class AutoClickerApp:
         self._log_history: list[str] = []
         self._hotkey_capture: Optional[str] = None
         self._capture_overlay: Optional[tk.Toplevel] = None
+        self._bench_editing = False
+        self.reward_boxes = []
+        self._latest_report = None
+        self.calibration_size = []
+        self.refresh_box_size = []
+        self.follow_money_digits = False
         self._capture_photo: Optional[ImageTk.PhotoImage] = None
         self._capture_shot: Optional[Image.Image] = None
         self._capture_origin = (0, 0)
@@ -310,10 +326,12 @@ class AutoClickerApp:
         self._setup_hotkeys()
         self._setup_bindings()
         self._log("程序已启动")
+        try:
+            self._log(f"已预载 {len(stack_cards.preload())} 名叠层干员的商店卡面和正面模型。")
+        except Exception as exc:
+            self._log(f"叠层预设载入失败：{exc}")
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self.root.after(80, self._tick)
-        if not os.environ.get("AUTO_CLICKER_SKIP_ELEVATION_CHECK"):
-            self.root.after(220, self._check_elevation_on_startup)
 
     # ------------------------------------------------------------------
     # 缩放 & 字体
@@ -434,8 +452,10 @@ class AutoClickerApp:
         self.var_corner_stop = tk.BooleanVar(master=self.root, value=True)
         self.var_single_trigger = tk.BooleanVar(master=self.root, value=True)
         self.var_stop_on_error = tk.BooleanVar(master=self.root, value=False)
+        self.var_coin_click_verify = tk.BooleanVar(master=self.root, value=True)
         self.var_coin_sell_use_drag = tk.BooleanVar(master=self.root, value=False)
         self.var_reward_enabled = tk.BooleanVar(master=self.root, value=True)
+        self.var_reward_auto_sell = tk.BooleanVar(master=self.root, value=False)
         self.var_hotkey_start = tk.StringVar(master=self.root, value="F8")
         self.var_hotkey_stop = tk.StringVar(master=self.root, value="F9")
         self.var_threshold_label = tk.StringVar(master=self.root, value="0.85")
@@ -612,7 +632,7 @@ class AutoClickerApp:
         line.pack(fill="x")
         tk.Label(line, text=core.APP_NAME, bg=NAVY, fg="#ffffff",
                  font=self.f_title, anchor="w").pack(side="left")
-        tk.Label(line, text=f" v{core.VERSION} ", bg=ACCENT, fg="#ffffff",
+        tk.Label(line, text=f" V{core.VERSION} ", bg=ACCENT, fg="#ffffff",
                  font=self.f_small, padx=px(6), pady=px(2)).pack(
                      side="left", padx=(px(8), 0), pady=(px(3), 0)
                  )
@@ -629,6 +649,13 @@ class AutoClickerApp:
         dock.pack(side="bottom", fill="x")
         inner = tk.Frame(dock, bg=DOCK_BG)
         inner.pack(fill="x", padx=px(14), pady=(px(9), px(8)))
+        import strategy_ui, dashboard215
+        features=tk.Frame(inner,bg=DOCK_BG)
+        features.pack(fill="x",pady=(0,px(5)))
+        settings=self._button(features,"盟约目标与策略",lambda:strategy_ui.show(self),small=True,padx=10,pady=3)
+        settings.pack(side="left",fill="x",expand=True,padx=(0,px(5)))
+        self._register_config_widget(settings)
+        self._button(features,"统计与实时预览",lambda:dashboard215.open_panel(self),small=True,padx=10,pady=3).pack(side="left",fill="x",expand=True,padx=(px(5),0))
         action = tk.Frame(inner, bg=DOCK_BG)
         action.pack(fill="x")
         action.grid_columnconfigure(0, weight=1, uniform="act")
@@ -682,7 +709,7 @@ class AutoClickerApp:
     def _build_ui(self) -> None:
         px = self.px
         root = self.root
-        root.title(f"{core.APP_NAME} v{core.VERSION}")
+        root.title(f"{core.APP_NAME} V{core.VERSION}")
         root.configure(bg=BG)
 
         # 顶部图标
@@ -821,6 +848,17 @@ class AutoClickerApp:
             b.pack(fill="x", pady=(0, px(3)))
             self._register_config_widget(b)
 
+            if kind == "operator":
+                b = self._button(btn_col, "叠层干员", self._stack_roster, small=True, padx=10, pady=3)
+                b.pack(fill="x", pady=(0, px(3)))
+                self._register_config_widget(b)
+                self.fund_button=self._button(btn_col, "资金切换", self._fund_roster, small=True, padx=10, pady=3)
+                self.fund_button.pack(fill="x",pady=(0,px(3)))
+                self._register_config_widget(self.fund_button)
+                b = self._button(btn_col, "识别商店", self._scan_shop, small=True, padx=10, pady=3)
+                b.pack(fill="x", pady=(0, px(3)))
+                self._register_config_widget(b)
+
         # 精锐奖励排除名单：独立于买牌模板，领奖时只避开这里启用的干员。
         excl_head = tk.Frame(sub, bg=CARD)
         excl_head.grid(row=4, column=0, sticky="w", pady=(px(10), px(2)))
@@ -867,6 +905,8 @@ class AutoClickerApp:
                                              small=True, padx=10, pady=3)
         self.btn_coin_builtin.pack(fill="x", pady=(0, px(3)))
         self._register_config_widget(self.btn_coin_builtin)
+        tk.Label(coin_head, text="仅经济转叠层时单击核验一次", bg=CARD,
+                 fg=MUTED, font=self.f_small).pack(side="left",padx=(px(8),0))
         # 匹配阈值
         lbl = self._label(body, "匹配阈值")
         lbl.grid(row=1, column=0, sticky="w")
@@ -924,11 +964,20 @@ class AutoClickerApp:
             font=self.f_small, relief="flat", bd=0, highlightthickness=0,
             padx=0, pady=0, cursor="hand2", takefocus=0, anchor="w",
         )
-        self.advanced_toggle.grid(row=5, column=0, columnspan=4, sticky="w", pady=(px(8), px(4)))
+        bar = tk.Frame(body,bg=CARD)
+        bar.grid(row=5,column=0,columnspan=4,sticky="w",pady=(px(9),0))
+        self.btn_regions = self._button(bar,"截图 · YOLO 五区标定",
+                                        lambda: self._edit_reward_bench(True,True),small=True,padx=10,pady=6)
+        self.btn_region_edit = self._button(bar,"人工修正五区",
+                                            lambda: self._edit_reward_bench(False,True),small=True,padx=10,pady=6)
+        for btn in (self.btn_regions, self.btn_region_edit):
+            btn.pack(side="left",padx=(0,px(8)))
+            self._register_config_widget(btn)
+        self.advanced_toggle.grid(row=6, column=0, columnspan=4, sticky="w", pady=(px(8), px(4)))
 
         # 高级设置内容
         self.advanced_frame = tk.Frame(body, bg=CARD)
-        self.advanced_frame.grid(row=6, column=0, columnspan=4, sticky="ew")
+        self.advanced_frame.grid(row=7, column=0, columnspan=4, sticky="ew")
         self.advanced_frame.grid_columnconfigure(1, weight=1)
 
         r = 0
@@ -1091,7 +1140,29 @@ class AutoClickerApp:
         self.chk_reward_enabled.grid(row=15, column=0, columnspan=4, sticky="w")
         self._register_config_widget(self.chk_reward_enabled)
 
-        r = 16
+        self.chk_reward_auto_sell = self._checkbutton(
+            self.advanced_frame, "自动卖出奖励干员（复核唯一新增或同名合成的格位）",
+            self.var_reward_auto_sell,
+        )
+        self.chk_reward_auto_sell.grid(row=16, column=0, columnspan=4, sticky="w")
+        self._register_config_widget(self.chk_reward_auto_sell)
+
+        tools = tk.Frame(self.advanced_frame, bg=CARD)
+        tools.grid(row=17, column=0, columnspan=4, sticky="ew", pady=(px(8), 0))
+        self.btn_yolo = self._button(tools, "识别十格与干员",
+                                     lambda: self._edit_reward_bench(True), small=True, padx=9, pady=5)
+        self.btn_adjust = self._button(tools, "人工修正十格",
+                                       lambda: self._edit_reward_bench(False), small=True, padx=9, pady=5)
+        self._report_view = None
+        self.btn_reports = self._button(tools, "奖励诊断", self._show_reports, small=True, padx=9, pady=5)
+        for btn in (self.btn_yolo, self.btn_adjust, self.btn_reports):
+            btn.pack(side="left", padx=(0, px(6)))
+            self._register_config_widget(btn)
+        self.bench_status = tk.StringVar(self.root, value="奖励区 · 默认十格")
+        tk.Label(tools, textvariable=self.bench_status, bg=CARD, fg=MUTED,
+                 font=self.f_small).pack(side="left")
+
+        r = 18
         lbl = self._label(self.advanced_frame, "资金数字区域")
         lbl.grid(row=r, column=0, sticky="w", pady=(px(6), 0))
         row = tk.Frame(self.advanced_frame, bg=CARD)
@@ -1113,7 +1184,7 @@ class AutoClickerApp:
         self.btn_clear_money.grid(row=0, column=3, padx=(px(4), 0))
         self._register_config_widget(self.btn_clear_money)
 
-        r = 17
+        r = 19
         row = tk.Frame(self.advanced_frame, bg=CARD)
         row.grid(row=r, column=0, columnspan=4, sticky="w", pady=(px(3), 0))
         self.btn_test_money = self._button(
@@ -1261,6 +1332,7 @@ class AutoClickerApp:
 
     def _read_config_from_ui(self) -> ClickerConfig:
         cfg = ClickerConfig()
+        cfg.strategy=dict(self.strategy)
         cfg.click_x = self._parse_optional_int(self.var_click_x.get(), "连点位置 X")
         cfg.click_y = self._parse_optional_int(self.var_click_y.get(), "连点位置 Y")
         cfg.click_interval_ms = self._parse_required_int(self.var_click_interval.get(), "连点间隔")
@@ -1301,6 +1373,9 @@ class AutoClickerApp:
             bool(self.template_use_coins[i]) if i < len(self.template_use_coins) else False
             for i in range(len(self.template_paths))
         ]
+        cfg.fund_cycle=self.fund_cycle
+        cfg.fund_low,cfg.fund_high=self.fund_low,self.fund_high
+        cfg.template_roles=list(self.template_roles)
         cfg.template_min_funds = [
             max(0, int(self.template_min_funds[i])) if i < len(self.template_min_funds) else 0
             for i in range(len(self.template_paths))
@@ -1351,6 +1426,7 @@ class AutoClickerApp:
         cfg.sell_after_buy_ms = int(self._sell_after_buy_ms)
         cfg.sell_after_select_ms = int(self._sell_after_select_ms)
         cfg.sell_after_key_ms = int(self._sell_after_key_ms)
+        cfg.coin_click_verify = bool(self.var_coin_click_verify.get())
         cfg.coin_sell_use_drag = bool(self.var_coin_sell_use_drag.get())
         cfg.relative_to_window = bool(self.var_relative.get())
         cfg.target_window = self.var_target.get().strip()
@@ -1361,6 +1437,11 @@ class AutoClickerApp:
         cfg.single_trigger = bool(self.var_single_trigger.get())
         cfg.stop_on_error = bool(self.var_stop_on_error.get())
         cfg.reward_enabled = bool(self.var_reward_enabled.get())
+        cfg.reward_auto_sell = bool(self.var_reward_auto_sell.get())
+        cfg.reward_boxes = [list(box) for box in self.reward_boxes]
+        cfg.calibration_size = list(self.calibration_size)
+        cfg.refresh_box_size = list(self.refresh_box_size)
+        cfg.follow_money_digits = self.follow_money_digits
         cfg.reward_match_threshold = float(self._reward_match_threshold)
         cfg.reward_confirm_delay_ms = int(self._reward_confirm_delay_ms)
         return cfg
@@ -1397,6 +1478,7 @@ class AutoClickerApp:
 
     def _load_config(self) -> None:
         cfg = core.load_config_file(self.config_file)
+        self.strategy=dict(cfg.strategy)
         self.var_click_x.set("" if cfg.click_x is None else str(cfg.click_x))
         self.var_click_y.set("" if cfg.click_y is None else str(cfg.click_y))
         self.var_click_interval.set(str(cfg.click_interval_ms))
@@ -1443,6 +1525,7 @@ class AutoClickerApp:
         self._sell_after_buy_ms = int(cfg.sell_after_buy_ms)
         self._sell_after_select_ms = int(cfg.sell_after_select_ms)
         self._sell_after_key_ms = int(cfg.sell_after_key_ms)
+        self.var_coin_click_verify.set(bool(cfg.coin_click_verify))
         self.var_coin_sell_use_drag.set(bool(cfg.coin_sell_use_drag))
         self._coin_match_threshold = float(cfg.coin_match_threshold)
         self._coin_drag_hold_ms = int(cfg.coin_drag_hold_ms)
@@ -1460,6 +1543,13 @@ class AutoClickerApp:
         self.var_single_trigger.set(bool(cfg.single_trigger))
         self.var_stop_on_error.set(bool(cfg.stop_on_error))
         self.var_reward_enabled.set(bool(cfg.reward_enabled))
+        self.var_reward_auto_sell.set(bool(cfg.reward_auto_sell))
+        self.reward_boxes = cfg.reward_boxes
+        self.calibration_size = cfg.calibration_size
+        self.refresh_box_size = cfg.refresh_box_size
+        self.follow_money_digits = cfg.follow_money_digits
+        if self.reward_boxes:
+            self.bench_status.set("奖励区 · 已校正")
         self._reward_match_threshold = float(cfg.reward_match_threshold)
         self._reward_confirm_delay_ms = int(cfg.reward_confirm_delay_ms)
         self._money_digit_threshold = float(cfg.money_digit_threshold)
@@ -1473,6 +1563,10 @@ class AutoClickerApp:
         self.template_elite_sell = []
         self.template_use_coins = []
         self.template_min_funds = []
+        self.fund_cycle=cfg.fund_cycle
+        self.fund_low,self.fund_high=cfg.fund_low,cfg.fund_high
+        self.fund_button.configure(text="资金切换 ✓" if self.fund_cycle else "资金切换")
+        self.template_roles=[]
         for item in cfg.templates:
             p = Path(item)
             if not p.is_absolute():
@@ -1507,6 +1601,10 @@ class AutoClickerApp:
             self.template_use_coins.append(
                 bool(cfg.template_use_coins[i]) if i < len(cfg.template_use_coins) else False
             )
+            default="stack" if p.parent.name=="叠层干员" else "none"
+            if self.template_names[i]=="诗怀雅" or p.stem=="模板_20261229_143303_1080p":
+                default="economy"
+            self.template_roles.append(cfg.template_roles[i] if i<len(cfg.template_roles) else default)
             self.template_min_funds.append(
                 max(0, int(cfg.template_min_funds[i])) if i < len(cfg.template_min_funds) else 0
             )
@@ -1821,7 +1919,7 @@ class AutoClickerApp:
         name = self._template_name_full(index)
         auto_sell = self._is_template_auto_sell(index)
         elite_sell = self._is_template_elite_sell(index)
-        use_coins = self._is_template_use_coins(index)
+        use_coins = self._is_template_use_coins(index) and not self._coins_inactive(index)
         min_fund = self._template_min_fund(index)
         limit = 4 if (auto_sell or elite_sell or use_coins or min_fund > 0) else 6
         if len(name) > limit:
@@ -1832,6 +1930,8 @@ class AutoClickerApp:
                   + ("·币" if use_coins else ""))
         if min_fund > 0:
             suffix += f"·≥{min_fund}"
+        if self.fund_cycle and self._template_kind_at(index)=="operator" and index<len(self.template_roles):
+            suffix+={"stack":"·叠","economy":"·经"}.get(self.template_roles[index],"·跳过")
         return ("✓ " if enabled else "○ ") + name + (" " + suffix if suffix else "")
 
     def _toggle_template_at(self, idx: int) -> None:
@@ -1898,6 +1998,8 @@ class AutoClickerApp:
             self.template_elite_sell.append(False)
         while len(self.template_use_coins) < n:
             self.template_use_coins.append(False)
+        while len(self.template_roles)<n:
+            self.template_roles.append("none")
         while len(self.template_min_funds) < n:
             self.template_min_funds.append(0)
 
@@ -1907,6 +2009,9 @@ class AutoClickerApp:
     def _is_template_elite_sell(self, index: int) -> bool:
         return (bool(self.template_elite_sell[index])
                 if index < len(self.template_elite_sell) else False)
+
+    def _coins_inactive(self, index: int) -> bool:
+        return self.fund_cycle and (index>=len(self.template_roles) or self.template_roles[index]!='economy')
 
     def _is_template_use_coins(self, index: int) -> bool:
         return bool(self.template_use_coins[index]) if index < len(self.template_use_coins) else False
@@ -1939,6 +2044,109 @@ class AutoClickerApp:
         shown = self._template_name_full(idx)
         self._log(f"已设置「{shown}」的干员本体模板：{Path(dest).name}")
         self._save_config_silent()
+
+    def _fund_roster(self):
+        if self._is_busy_ui() or self._bench_editing or self._capture_overlay is not None:
+            return
+        self._cancel_countdown(quiet=True)
+        self._bench_editing=True
+        try:
+            import fund_picker
+            self._ensure_template_lists()
+            dialog=fund_picker.FundPicker(self)
+            self.root.wait_window(dialog)
+            if dialog.result is None or self._closing:
+                return
+            self.fund_cycle,self.fund_low,self.fund_high,self.template_roles=dialog.result
+            self.fund_button.configure(text="资金切换 ✓" if self.fund_cycle else "资金切换")
+            self._refresh_template_tree()
+            if not self._save_config_silent():
+                messagebox.showwarning("资金切换","设置未保存，请检查其他配置或目录权限。",parent=self.root)
+            self._log(f"资金切换已开启，低于 {self.fund_low} 买经济，高于 {self.fund_high} 买叠层。" if self.fund_cycle else "已关闭资金切换。")
+        finally:
+            self._bench_editing=False
+
+    def _stack_roster(self):
+        if self._is_busy_ui() or self._bench_editing or self._capture_overlay is not None:
+            return
+        self._cancel_countdown(quiet=True)
+        self._bench_editing=True
+        try:
+            import stack_picker
+            stack_cards.preload()
+            dialog=stack_picker.StackPicker(self)
+            self.root.wait_window(dialog)
+            if dialog.result is not None and not self._closing:
+                stack_cards.apply(self,*dialog.result)
+        except Exception as exc:
+            if not self._closing:
+                messagebox.showwarning("叠层干员",str(exc),parent=self.root)
+        finally:
+            self._bench_editing=False
+
+    def _scan_shop(self):
+        if self._is_busy_ui() or self._bench_editing or self._capture_overlay is not None:
+            return
+        self._cancel_countdown(quiet=True)
+        self._bench_editing = True
+        self.root.withdraw()
+        self.root.after(450, self._read_shop)
+
+    def _read_shop(self):
+        import model_picker
+        try:
+            try:
+                title = self.var_target.get().strip()
+                view = self._view_backend()
+                if not title or not view.is_foreground(title):
+                    raise ValueError("请将游戏放在助手下方，确保商店已打开且没有其他遮挡。")
+                x,y,w,h = core.parse_region_text(self.var_region.get().strip())
+                if not 4.1 < w/max(1,h) < 5.4:
+                    raise ValueError("检测区域需完整框住六张商店卡片。")
+                a,b = view.client_origin(title) if self.var_relative.get() else (0,0)
+                rgb = view.grab((a+x,b+y,w,h))
+            finally:
+                self._restore_after_capture()
+            selection = model_picker.inspect_shop(self.root,rgb)
+            if selection:
+                card,hint = selection
+                self.templates_dir.mkdir(parents=True,exist_ok=True)
+                path=self.templates_dir / f"商店_{time.time_ns()}.png"
+                card.save(path)
+                self._add_template_paths([path],copy=False,hint=hint)
+        except Exception as exc:
+            messagebox.showwarning("商店识别",str(exc),parent=self.root)
+        finally:
+            self._bench_editing = False
+
+    def _bind_model(self, idx, hint=""):
+        import model_picker, prts_catalog
+        if self._is_busy_ui() or self._closing or self._bench_editing or not 0 <= idx < len(self.template_paths):
+            return
+        self._cancel_countdown(quiet=True)
+        self._bench_editing = True
+        try:
+            current=self._template_body_path(idx)
+            previous=prts_catalog.model_index(current) if current and Path(current).is_file() else None
+            dialog=model_picker.Picker(self.root,self.template_paths[idx],hint or self._template_name_full(idx),previous)
+            self.root.wait_window(dialog)
+            if dialog.result is None or self._closing:
+                return
+            i=dialog.result
+            path=prts_catalog.export_body(i,self.templates_dir)
+            self._set_template_body(idx,path,copy=False)
+            if Path(self._template_body_path(idx))==path.resolve():
+                entry=prts_catalog.entries()[i]
+                if not self.template_names[idx] or (previous is not None and self.template_names[idx]==prts_catalog.entries()[previous]['name']):
+                    self.template_names[idx]=entry['name']
+                self._log(f"PRTS 本体已绑定：{entry['name']} · {entry['skin']}，三姿态复核。")
+                self._refresh_template_tree()
+                self._save_config_silent()
+        except Exception as exc:
+            if not self._closing:
+                messagebox.showwarning("图鉴绑定失败",str(exc),parent=self.root)
+        finally:
+            self._bench_editing=False
 
     def _capture_body_template(self, idx: int) -> None:
         if self._is_busy_ui() or self._capture_overlay is not None:
@@ -1996,7 +2204,7 @@ class AutoClickerApp:
         if enabled and not self._template_body_path(idx):
             messagebox.showinfo(
                 "先设置干员本体模板",
-                "这张模板还没有「干员本体」图片。\n\n请先右键卡片 →「截屏设置本体模板…」"
+                "这张模板还没有「干员本体」图片。\n\n请先右键卡片 →「选择 PRTS 正面模型…」或「截屏设置本体模板…」"
                 "（在备战区里框住这个干员的角色本体，不要带等级数字或金币），"
                 "然后再开启「买后立即卖」。",
                 parent=self.root,
@@ -2032,7 +2240,7 @@ class AutoClickerApp:
             messagebox.showinfo(
                 "先设置干员本体模板",
                 "这张模板还没有「干员本体」图片。\n\n"
-                "请先右键卡片 →「截屏设置本体模板…」或「选择本体图片…」，"
+                "请先右键卡片 →「选择 PRTS 正面模型…」或「截屏设置本体模板…」或「选择本体图片…」，"
                 "再开启「精锐后再卖」。",
                 parent=self.root,
             )
@@ -2131,6 +2339,8 @@ class AutoClickerApp:
                 command=lambda: self._set_template_min_fund(idx),
             )
         else:
+            menu.add_command(label="资金切换和干员分组…",command=self._fund_roster)
+            menu.add_command(label="选择 PRTS 正面模型…", command=lambda: self._bind_model(idx))
             menu.add_command(label="截屏设置本体模板…", command=lambda: self._capture_body_template(idx))
             menu.add_command(label="选择本体图片…", command=lambda: self._choose_body_template(idx))
             if has_body:
@@ -2143,10 +2353,13 @@ class AutoClickerApp:
                 label="关闭精锐后再卖（买满3张）" if elite_sell else "开启精锐后再卖（买满3张）",
                 command=lambda: self._set_template_elite_sell(idx, not elite_sell),
             )
-            menu.add_command(
-                label="关闭买后自动用金币" if use_coins else "开启买后自动用金币（盟约之币）",
-                command=lambda: self._set_template_use_coins(idx, not use_coins),
-            )
+            if self._coins_inactive(idx):
+                menu.add_command(label="资金切换中仅经济组可用金币",state="disabled")
+            else:
+                menu.add_command(
+                    label="关闭买后自动用金币" if use_coins else "开启买后自动用金币（盟约之币）",
+                    command=lambda: self._set_template_use_coins(idx, not use_coins),
+                )
             menu.add_command(
                 label=(f"修改最低资金（当前 ≥{min_fund}）…" if min_fund > 0
                        else "设置最低资金（默认不限制）…"),
@@ -2179,6 +2392,8 @@ class AutoClickerApp:
             self.template_elite_sell.pop(idx)
         if idx < len(self.template_use_coins):
             self.template_use_coins.pop(idx)
+        if idx < len(self.template_roles):
+            self.template_roles.pop(idx)
         if idx < len(self.template_min_funds):
             self.template_min_funds.pop(idx)
         self._refresh_template_tree()
@@ -2207,7 +2422,7 @@ class AutoClickerApp:
         return dest
 
     def _add_template_paths(self, paths: list[Path], *, copy: bool = True,
-                            kind: str = "operator") -> int:
+                            kind: str = "operator", hint: str = "") -> int:
         kind = "equipment" if kind == "equipment" else "operator"
         added = 0
         for src in paths:
@@ -2226,6 +2441,7 @@ class AutoClickerApp:
                     self.template_elite_sell.append(False)
                     self.template_use_coins.append(False)
                     self.template_min_funds.append(0)
+                    self.template_roles.append("none")
                     added += 1
             except Exception as exc:
                 messagebox.showwarning("无法添加识别图像", f"{Path(src).name}：\n{exc}", parent=self.root)
@@ -2234,6 +2450,12 @@ class AutoClickerApp:
             kind_label = "装备图像识别" if kind == "equipment" else "干员图像识别"
             self._log(f"已添加 {added} 张{kind_label}图像（共 {len(self.template_paths)} 张）")
             self._save_config_silent()
+            if kind == "operator":
+                if added == 1:
+                    idx = len(self.template_paths)-1
+                    self.root.after_idle(lambda: self._bind_model(idx,hint))
+                else:
+                    self._log("批量导入的卡片可右键选择 PRTS 正面模型。")
         return added
 
     def _add_templates_via_dialog(self, kind: str = "operator") -> None:
@@ -2687,7 +2909,9 @@ class AutoClickerApp:
         origin = self._get_origin_or_zero(warn_missing=True)
         if origin is None:
             return
-        cx, cy = winapi.get_cursor_pos()
+        pos = self._logical_cursor()
+        if pos is None: return
+        cx, cy = pos
         x, y = cx - origin[0], cy - origin[1]
         self.var_click_x.set(str(x))
         self.var_click_y.set(str(y))
@@ -2702,7 +2926,8 @@ class AutoClickerApp:
         self._start_countdown("检测区域 1/2", "记录第 1 个角", 3, self._calibrate_first_corner)
 
     def _calibrate_first_corner(self) -> None:
-        self._calib_first = winapi.get_cursor_pos()
+        self._calib_first = self._logical_cursor()
+        if self._calib_first is None: return
         self._log(f"已记录检测区域第 1 个角：屏幕 ({self._calib_first[0]}, {self._calib_first[1]})。")
         self._set_tip("检测区域 2/2 · 3 秒后记录对角")
         self._start_countdown("检测区域 2/2", "记录对角", 3, self._calibrate_second_corner)
@@ -2712,7 +2937,9 @@ class AutoClickerApp:
         if origin is None:
             return
         x1, y1 = self._calib_first
-        x2, y2 = winapi.get_cursor_pos()
+        pos = self._logical_cursor()
+        if pos is None: return
+        x2, y2 = pos
         l, t, w, h = core.normalize_rect(x1 - origin[0], y1 - origin[1],
                                          x2 - origin[0], y2 - origin[1])
         if w < 4 or h < 4:
@@ -2736,7 +2963,8 @@ class AutoClickerApp:
         self._start_countdown("备战区区域 1/2", "记录第 1 个角", 3, self._calibrate_bench_first_corner)
 
     def _calibrate_bench_first_corner(self) -> None:
-        self._bench_calib_first = winapi.get_cursor_pos()
+        self._bench_calib_first = self._logical_cursor()
+        if self._bench_calib_first is None: return
         self._log(f"已记录备战区区域第 1 个角：屏幕 ({self._bench_calib_first[0]}, {self._bench_calib_first[1]})。")
         self._set_tip("备战区区域 2/2 · 3 秒后记录对角")
         self._start_countdown("备战区区域 2/2", "记录对角", 3, self._calibrate_bench_second_corner)
@@ -2748,7 +2976,9 @@ class AutoClickerApp:
         if self._bench_calib_first is None:
             return
         x1, y1 = self._bench_calib_first
-        x2, y2 = winapi.get_cursor_pos()
+        pos = self._logical_cursor()
+        if pos is None: return
+        x2, y2 = pos
         l, t, w, h = core.normalize_rect(x1 - origin[0], y1 - origin[1],
                                          x2 - origin[0], y2 - origin[1])
         if w < 4 or h < 4:
@@ -2772,7 +3002,8 @@ class AutoClickerApp:
         self._start_countdown("装备槽区域 1/2", "记录第 1 个角", 3, self._calibrate_coin_first_corner)
 
     def _calibrate_coin_first_corner(self) -> None:
-        self._coin_calib_first = winapi.get_cursor_pos()
+        self._coin_calib_first = self._logical_cursor()
+        if self._coin_calib_first is None: return
         self._log(f"已记录装备槽区域第 1 个角：屏幕 ({self._coin_calib_first[0]}, {self._coin_calib_first[1]})。")
         self._set_tip("装备槽区域 2/2 · 3 秒后记录对角")
         self._start_countdown("装备槽区域 2/2", "记录对角", 3, self._calibrate_coin_second_corner)
@@ -2782,7 +3013,9 @@ class AutoClickerApp:
         if origin is None or self._coin_calib_first is None:
             return
         x1, y1 = self._coin_calib_first
-        x2, y2 = winapi.get_cursor_pos()
+        pos = self._logical_cursor()
+        if pos is None: return
+        x2, y2 = pos
         l, t, w, h = core.normalize_rect(x1 - origin[0], y1 - origin[1],
                                          x2 - origin[0], y2 - origin[1])
         if w < 4 or h < 4:
@@ -2802,6 +3035,147 @@ class AutoClickerApp:
     def _preview_detection_region(self) -> None:
         self._preview_region_field("检测区域", self.var_region, self._calibrate_region)
 
+    def _show_reports(self):
+        def latest():
+            return (self.engine.latest_report if self.engine else None) or self._latest_report
+        if self._report_view is not None and self._report_view.winfo_exists():
+            self._report_view.lift()
+            self._report_view.refresh()
+            return
+        self._report_view = diagnostics.show(self.root, self.base_dir, latest)
+
+    def _view_backend(self):
+        size = self.calibration_size if self.var_relative.get() else []
+        return viewport.for_window(self.backend, self.var_target.get().strip(), size, lock=False)
+
+    def _logical_cursor(self):
+        x,y = winapi.get_cursor_pos()
+        try:
+            view = self._view_backend()
+            return view.logical(x,y) if isinstance(view, viewport.Scaled) else (x,y)
+        except (RuntimeError,ValueError) as exc:
+            self._log(f"坐标换算失败：{exc}")
+            messagebox.showwarning("坐标换算失败",str(exc),parent=self.root)
+            return None
+
+    def _edit_reward_bench(self, automatic, all_regions=False):
+        if self._is_busy_ui() or self._bench_editing or self._capture_overlay is not None:
+            return
+        self._cancel_countdown(quiet=True)
+        self._bench_editing = True
+        self.root.withdraw()
+        self.root.after(450, lambda: self._show_bench_editor(automatic, all_regions))
+
+    def _show_bench_editor(self, automatic, all_regions=False):
+        def finish():
+            self._bench_editing = False
+            self._restore_after_capture()
+
+        try:
+            title = self.var_target.get().strip()
+            view = self._view_backend()
+            origin = view.client_origin(title) if title else None
+            size = view.client_size(title) if title else None
+            if not origin or not size or not view.is_foreground(title):
+                raise ValueError("请让游戏位于助手下方并保持可见，关闭其他遮挡窗口后重试。")
+            if abs(size[0]/max(size[1],1)-16/9) > .025:
+                raise ValueError("当前标定适用于 16:9 游戏窗口，请使用 16:9 客户区。")
+            rgb = view.grab((*origin, *size))
+            if (not view.is_foreground(title) or view.client_origin(title) != origin
+                    or view.client_size(title) != size):
+                raise ValueError("抓图期间窗口变化，请重试。")
+            if all_regions:
+                self._show_region_editor(rgb, automatic, origin, size, finish)
+                return
+            labels = {}
+            if automatic:
+                initial, hits = bench_editor.detect(rgb, resource_dir() / "assets" / "bench_yolo.onnx")
+                library = front_library.load()
+                if library:
+                    # 在同一帧上识别，防止识别过程中游戏切换或窗口移动。
+                    class FrozenFrame:
+                        def grab(self, rect):
+                            x,y,w,h=rect
+                            return rgb[y:y+h,x:x+w]
+                    frozen=reward_bench.Layout((0,0),size,tuple(initial))
+                    snapshot=frozen.capture(FrozenFrame()).recognize(library)
+                    labels={i:m.label for i,m in snapshot.hits.items()}
+                    self._log("正面库识别：" + (snapshot.identities() or "本帧没有可靠匹配"))
+                self._log(f"YOLO 备战区：抓取 {size[0]}×{size[1]}，识别到 {len(hits)} 名干员，等待确认。")
+            else:
+                initial, hits = self.reward_boxes or reward_bench.DEFAULT_BOXES, None
+
+            def save(boxes):
+                prev, old_region = self.reward_boxes, self.var_bench_region.get()
+                self.reward_boxes = [list(box) for box in boxes]
+                # 原备战区已标定时保持原值，只保存奖励专用格位。
+                if not old_region.strip():
+                    layout = reward_bench.Layout(origin if self.var_relative.get() else (0,0),
+                                                size, tuple(boxes))
+                    self.var_bench_region.set(core.format_region_text(*layout.bounds()))
+                if not self._save_config_silent():
+                    self.reward_boxes = prev
+                    self.var_bench_region.set(old_region)
+                    raise ValueError("配置保存失败，请检查其他设置和目录写入权限。")
+                self.bench_status.set("奖励区 · 已校正")
+                self._log("已保存奖励区十格。后续按格位对比领奖前后的干员，原买牌识别不变。")
+            self._capture_overlay = bench_editor.Editor(self.root, rgb, initial, hits, save, finish, labels)
+        except Exception as exc:
+            finish()
+            messagebox.showwarning("备战区校正",str(exc),parent=self.root)
+
+    def _show_region_editor(self, rgb, automatic, origin, size, finish):
+        variables = [self.var_region,self.var_bench_region,self.var_coin_region,
+                     self.var_click_x,self.var_click_y,self.var_money_region]
+        ox,oy = (0,0) if self.var_relative.get() else origin
+        if automatic:
+            boxes,scores = regions.detect(rgb,resource_dir() / "assets" / "regions_yolo.onnx")
+            self._log(f"YOLO 五区标定：检出 {sum(b is not None for b in boxes)} / 5，等待确认。")
+        else:
+            boxes,scores = [],None
+            for i,field in enumerate(variables[:3]+[None, self.var_money_region]):
+                try:
+                    if i==3:
+                        w,h=self.refresh_box_size or (round(size[0]*.101),round(size[1]*.058))
+                        x,y=int(self.var_click_x.get())-w//2,int(self.var_click_y.get())-h//2
+                    else:
+                        x,y,w,h=core.parse_region_text(field.get())
+                    x,y=x-ox,y-oy
+                    if not (0<=x<x+w<=size[0] and .38*size[1]<=y<y+h<=size[1]):
+                        raise ValueError
+                    boxes.append((x,y,x+w,y+h))
+                except (TypeError,ValueError):
+                    boxes.append(None)
+
+        def save(rects):
+            title=self.var_target.get().strip()
+            view=self._view_backend()
+            if (view.client_size(title)!=size
+                    or (not self.var_relative.get() and view.client_origin(title)!=origin)):
+                raise ValueError("窗口尺寸或屏幕位置已变化，请取消后重新截图。")
+            old=[field.get() for field in variables]
+            old_reference=self.calibration_size
+            if self.var_relative.get():
+                self.calibration_size=list(size)
+            old_size,old_follow=self.refresh_box_size,self.follow_money_digits
+            for i,(l,t,r,b) in enumerate(rects):
+                if i==3:
+                    self.var_click_x.set(str(ox+(l+r)//2))
+                    self.var_click_y.set(str(oy+(t+b)//2))
+                    self.refresh_box_size=[r-l,b-t]
+                else:
+                    variables[i if i<3 else 5].set(core.format_region_text(l+ox,t+oy,r-l,b-t))
+            self.follow_money_digits=True
+            if not self._save_config_silent():
+                self.calibration_size=old_reference
+                self.refresh_box_size,self.follow_money_digits=old_size,old_follow
+                for field,value in zip(variables,old):
+                    field.set(value)
+                raise ValueError("保存失败，原设置已保留。请检查配置与目录权限。")
+            self._log(f"已保存五区标定。刷新点 ({self.var_click_x.get()}, {self.var_click_y.get()})，"
+                      f"资金数字区域 {self.var_money_region.get()}。窗口相对坐标会按标定分辨率换算。")
+        self._capture_overlay=region_editor.RegionEditor(self.root,rgb,boxes,scores,save,finish)
+
     def _preview_bench_region(self) -> None:
         self._preview_region_field("备战区区域", self.var_bench_region, self._calibrate_bench_region)
 
@@ -2815,7 +3189,8 @@ class AutoClickerApp:
         self._start_countdown("资金数字区域 1/2", "记录第 1 个角", 3, self._calibrate_money_first_corner)
 
     def _calibrate_money_first_corner(self) -> None:
-        self._money_calib_first = winapi.get_cursor_pos()
+        self._money_calib_first = self._logical_cursor()
+        if self._money_calib_first is None: return
         self._log(f"已记录资金数字区域第 1 个角：屏幕 ({self._money_calib_first[0]}, {self._money_calib_first[1]})。")
         self._set_tip("资金数字区域 2/2 · 3 秒后记录对角")
         self._start_countdown("资金数字区域 2/2", "记录对角", 3, self._calibrate_money_second_corner)
@@ -2825,7 +3200,9 @@ class AutoClickerApp:
         if origin is None or self._money_calib_first is None:
             return
         x1, y1 = self._money_calib_first
-        x2, y2 = winapi.get_cursor_pos()
+        pos = self._logical_cursor()
+        if pos is None: return
+        x2, y2 = pos
         l, t, w, h = core.normalize_rect(x1 - origin[0], y1 - origin[1],
                                          x2 - origin[0], y2 - origin[1])
         if w < 4 or h < 4:
@@ -2840,6 +3217,7 @@ class AutoClickerApp:
             return
         self.var_money_region.set("")
         self._log("已清除资金数字区域。")
+        self.follow_money_digits = False
         self._save_config_silent()
 
     def _preview_money_region(self) -> None:
@@ -2861,21 +3239,20 @@ class AutoClickerApp:
         if origin is None:
             return
         try:
-            shot = ImageGrab.grab(bbox=(origin[0] + l, origin[1] + t,
-                                         origin[0] + l + w, origin[1] + t + h), all_screens=True)
-            shot_rgb = np.ascontiguousarray(np.asarray(shot.convert("RGB"), dtype=np.uint8))
+            bbox = (origin[0]+l, origin[1]+t, w,h)
+            view=self._view_backend()
             templates = core.load_money_digit_templates(builtin_money_template_paths())
-            res = core.read_money_amount(shot_rgb, templates, float(self._money_digit_threshold))
+            res = core.read_funds(view,bbox,self.follow_money_digits,templates,float(self._money_digit_threshold))
         except Exception as exc:
             messagebox.showwarning("资金读数失败", str(exc), parent=self.root)
             return
         if res is None:
-            self._log("测试读资金：没有读出来。请只框住金色数字本身（如 47），不要框菱形图标、边框或下方的字。")
+            self._log("测试读资金：未能确认金额。请在商店画面稳定时预览，检查数字是否完整。")
             messagebox.showinfo(
                 "没读到资金",
                 "没有识别到资金数字。请检查：\n"
-                "1) 只框住金色数字本身（例如 47）；\n"
-                "2) 现在游戏画面里资金数字是否清楚可见；\n"
+                "1) 金色数字完整居中，给两位数留足宽度，避开菱形和边框；\n"
+                "2) 请等商店画面稳定，确保资金数字没有被遮挡；\n"
                 "3) 可以点「预览」确认框到的截图。",
                 parent=self.root,
             )
@@ -2908,7 +3285,17 @@ class AutoClickerApp:
         frame = "窗口相对坐标" if self.var_relative.get() else "屏幕坐标"
         left, top_abs = origin[0] + l, origin[1] + t
         try:
-            shot = ImageGrab.grab(bbox=(left, top_abs, left + w, top_abs + h), all_screens=True)
+            view = self._view_backend()
+            money_hint = None
+            if var is self.var_money_region:
+                # Read and preview the same capture, including the small vertical safety margin.
+                full = view.grab(regions.money_capture_box((left,top_abs,w,h),False))
+                top = (full.shape[0]-h)//2
+                shot = Image.fromarray(full[top:top+h])
+                templates = core.load_money_digit_templates(builtin_money_template_paths())
+                money_hint = core.read_money_amount(full,templates,float(self._money_digit_threshold))
+            else:
+                shot = Image.fromarray(view.grab((left,top_abs,w,h)))
             display = shot.copy()
             max_w, max_h = self.px(640), self.px(260)
             scale = min(1.0, max_w / max(1, display.width), max_h / max(1, display.height))
@@ -2944,6 +3331,11 @@ class AutoClickerApp:
         tk.Label(win, image=photo, bg="#111111", borderwidth=1, relief="solid").pack(
             padx=self.px(12), pady=(0, self.px(8)),
         )
+        if var is self.var_money_region:
+            message = (f"当前读数  {money_hint[0]}    请与游戏金额核对" if money_hint else
+                       "暂时无法确认金额，请等金光消失或检查数字是否完整。")
+            tk.Label(win,text=message,font=self.f_body_bold,bg=BG,
+                     fg="#007e8a" if money_hint else "#ac4700").pack(pady=(0,self.px(6)))
         tk.Label(
             win, text="上面的截图就是当前框出的区域；确认正确再使用，否则重新标定。",
             bg=BG, fg=MUTED, font=self.f_small, anchor="w",
@@ -2983,6 +3375,8 @@ class AutoClickerApp:
         win.wait_window()
 
         if choice["value"] == "use":
+            if var is self.var_money_region:
+                self.follow_money_digits = False
             var.set(core.format_region_text(l, t, w, h))
             self._log(f"已确认{label}（{frame}）：left={l}, top={t}, width={w}, height={h}")
             self._save_config_silent()
@@ -3035,7 +3429,7 @@ class AutoClickerApp:
             elif self._capture_body_index is None and self._capture_kind == "coin":
                 hint = "拖动框选装备槽里的盟约之币图标（只框金币本体；建议再截另一帧作备用）    Esc 取消"
             elif self._capture_body_index is None:
-                hint = "拖动框选干员图像（例如商店里的逻各斯卡片）    松开鼠标保存    Esc / 右键取消"
+                hint = "框选商店卡片下部，包含全部盟约、职业图标和名字，避开头像与价格    松开保存    Esc 取消"
             else:
                 hint = ("拖动框选干员本体（备战区里的角色，尽量框上身上半部分；"
                         "不要带等级数字/金币）    松开保存    Esc 取消")
@@ -3111,6 +3505,13 @@ class AutoClickerApp:
             return
         try:
             crop = shot.crop((left, top, right, bottom))
+            if self.var_relative.get() and self.calibration_size:
+                view = self._view_backend()
+                if isinstance(view,viewport.Scaled):
+                    x,y = self._capture_origin
+                    a,b = view.origin
+                    if a<=x+left<x+right<=a+view.actual[0] and b<=y+top<y+bottom<=b+view.actual[1]:
+                        crop = crop.resize((max(1, round(w/view.sx)), max(1, round(h/view.sy))), Image.LANCZOS)
             self.templates_dir.mkdir(parents=True, exist_ok=True)
             name = f"模板_{time.strftime('%Y%m%d_%H%M%S')}.png"
             dest = self.templates_dir / name
@@ -3170,74 +3571,8 @@ class AutoClickerApp:
     # ------------------------------------------------------------------
     # 启动 / 停止
     # ------------------------------------------------------------------
-    def _relaunch_as_admin(self) -> bool:
-        """通过 ShellExecuteW 的 runas 动作请求 UAC 重启当前工具。"""
-        if getattr(sys, "frozen", False):
-            executable = sys.executable
-            args = sys.argv[1:]
-        else:
-            executable = sys.executable
-            args = sys.argv
-        params = subprocess.list2cmdline([str(a) for a in args])
-        return winapi.shell_execute_runas(executable, params, str(self.base_dir))
-
-    def _offer_admin_restart(self, title: str) -> bool:
-        """目标游戏比当前进程权限高时，询问用户是否用 UAC 自动重启。
-
-        Windows 的 UIPI 安全边界不允许普通权限进程向管理员进程注入模拟输入；
-        这不是换一个发送鼠标 API 就能可靠绕过的。能做的稳妥改进是：
-        普通双击也能发现权限不一致，并让用户“一键”通过 UAC 重启，不再需要
-        自己判断该双击哪个 bat。返回 True 表示已经发起并准备关闭当前窗口。
-        """
-        if self._elevation_relaunching:
-            return False
-        self._elevation_prompt_count += 1
-        self._log(
-            f"权限检查：目标窗口「{title}」权限高于当前工具（通常是管理员运行）。"
-            "Windows 会拦截普通权限程序向它发送模拟点击/按键。"
-        )
-        answer = messagebox.askyesno(
-            "需要管理员权限",
-            "检测到游戏以管理员身份运行，而工具当前是普通权限。\n\n"
-            "Windows 会阻止普通权限程序向管理员游戏发送鼠标点击、拖拽和按键，"
-            "可能表现为“显示运行中但完全不动”。\n\n"
-            "点「是」：现在以管理员身份重新启动工具（会弹 UAC 确认）。\n"
-            "点「否」：留在当前窗口；之后可关闭它，再双击同目录的「以管理员身份启动.bat」。\n\n"
-            "如果游戏其实不是管理员运行，点「否」后重试或反馈日志即可。",
-            parent=self.root,
-        )
-        if not answer:
-            self._log("权限检查：未以管理员身份重启；普通权限下可能无法向管理员游戏发送点击。")
-            return False
-        self._elevation_relaunching = True
-        if self._relaunch_as_admin():
-            self._log("正在以管理员身份重新启动工具，请在 UAC 窗口点「是」…")
-            # 新的提权实例由 ShellExecuteW 启动；关闭当前普通权限窗口，避免两个实例并存。
-            self._on_close()
-            return True
-        self._elevation_relaunching = False
-        messagebox.showwarning(
-            "管理员启动失败",
-            "没有成功请求管理员权限（可能取消了 UAC）。\n\n"
-            "请关闭工具后，右键同目录的「以管理员身份启动.bat」→ 以管理员身份运行，"
-            "或者直接右键「卫戍自动倒转助手.exe」→ 以管理员身份运行。",
-            parent=self.root,
-        )
-        return False
-
-    def _check_elevation_on_startup(self) -> None:
-        try:
-            if self._closing or self._elevation_relaunching:
-                return
-            title = self.var_target.get().strip()
-            if title and winapi.target_requires_elevation(title):
-                self._offer_admin_restart(title)
-        except Exception:
-            # 权限探测是增强提示，不能让一个探测失败把正常启动变成启动失败。
-            pass
-
     def _start_clicking(self) -> None:
-        if self._closing:
+        if self._closing or self._bench_editing:
             return
         if self.engine is not None and self.engine.is_alive():
             return
@@ -3285,20 +3620,6 @@ class AutoClickerApp:
                 # 这不是错误：引擎会等待窗口切到前台。这里只提醒一下。
                 self._log(f"提示：目标窗口「{cfg.target_window}」当前不在前台，运行后会等待它激活。")
 
-        # 普通权限不能向管理员窗口发送模拟输入（Windows UIPI）。
-        # 与其让它“看起来在运行但完全点不动”，不如就在这里主动提示并一键 UAC 重启。
-        if cfg.target_window.strip() and winapi.target_requires_elevation(cfg.target_window):
-            if self._offer_admin_restart(cfg.target_window):
-                return
-            self._log("权限不足：未开始自动操作。请以管理员身份重新启动工具后再试。")
-            messagebox.showwarning(
-                "需要管理员权限",
-                "游戏以管理员身份运行，而工具当前不是管理员，Windows 会拦截模拟点击。\n\n"
-                "本次没有开始运行。请关闭工具，使用「以管理员身份启动.bat」重新打开。",
-                parent=self.root,
-            )
-            return
-
         self._save_config_silent()
         self._set_running_ui(True)
         self._last_finished_state = None
@@ -3311,6 +3632,7 @@ class AutoClickerApp:
             finished_callback=lambda: self.events.put(("finished", gen)),
             name=f"auto-clicker-engine-{gen}",
         )
+        self.engine.diagnostic_root = self.base_dir
         self.engine.start()
 
     def _stop_clicking(self, reason: str = "用户停止") -> None:
@@ -3349,6 +3671,9 @@ class AutoClickerApp:
             except Exception:
                 pass
             self._last_finished_state = eng.snapshot()
+            self.last_engine215=eng
+            if eng.latest_report:
+                self._latest_report = eng.latest_report
         self.engine = None
         self._stop_requested = False
         self._set_running_ui(False)
@@ -3469,7 +3794,7 @@ class AutoClickerApp:
         exported_at = time.strftime("%Y-%m-%d %H:%M:%S")
         body = "\n".join(lines)
         text = (
-            f"卫戍自动倒转助手 v{VERSION} 运行日志\n"
+            f"卫戍自动倒转助手 V{VERSION} 运行日志\n"
             f"导出时间：{exported_at}\n"
             f"本次启动以来共 {len(lines)} 行\n"
             + "=" * 56 + "\n"
@@ -3502,7 +3827,7 @@ class AutoClickerApp:
             var.trace_add("write", self._schedule_save)
         for var in (self.var_relative, self.var_foreground_only, self.var_corner_stop,
                     self.var_single_trigger, self.var_verify_click, self.var_stop_on_error,
-                    self.var_coin_sell_use_drag, self.var_reward_enabled):
+                  self.var_coin_click_verify, self.var_coin_sell_use_drag, self.var_reward_enabled, self.var_reward_auto_sell):
             var.trace_add("write", self._schedule_save)
 
     def _schedule_save(self, *_args) -> None:

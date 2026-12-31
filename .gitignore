@@ -1,4 +1,4 @@
-# Personal runtime state / generated files
+# Local runtime state / personal settings
 config.json
 error.log
 debug.log
@@ -6,6 +6,9 @@ templates/
 runtime_tmp/
 dist/
 build/
+logs/
+困难样本/
+奖励诊断/
 
 # Local Python environments and caches
 .venv/
@@ -14,17 +17,10 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 
-# Local binaries / archives
+# Local binaries / release archives (assets/*.zip is source data and stays tracked)
 *.exe
-*.zip
 *.7z
-
-# User-provided image templates and game screenshots
-assets/coin_templates/
-assets/money_digits/
-assets/icon.ico
-assets/icon.png
-tests/fixtures/
+/*.zip
 
 # Editors / OS
 .vscode/

@@ -21,9 +21,25 @@ from typing import Callable, Optional, Protocol, Sequence
 
 import cv2
 import numpy as np
+import reward_bench as bench
+import front_library
+import prts_catalog
+import coin_vision
+import shop_names
+import coin_feedback
+import coin_probe
+import coin_decision
+import stack_cards
+import fund_cycle
+import fund_guard
+import run_session
+import shop_prices
+import regions
+import viewport
+import reward_flow as flow
 
 APP_NAME = "卫戍自动倒转助手"
-VERSION = "2.11.3"
+VERSION = "2.11.5"
 
 # ---------------------------------------------------------------------------
 # 数据结构
@@ -36,6 +52,9 @@ class TemplateImage:
 
     path: str
     rgb: np.ndarray
+    stack_name: str = ""
+    reduced: np.ndarray | None = None
+    shop_text: str = ""
 
     @property
     def width(self) -> int:
@@ -58,6 +77,10 @@ class MatchResult:
     @property
     def center(self) -> tuple[int, int]:
         return (self.x + self.template_width // 2, self.y + self.template_height // 2)
+
+
+class RewardSaleInterrupted(RuntimeError):
+    """选中后状态不明，必须终止本轮运行，禁止再刷新或出售。"""
 
 
 class RewardOptionsExcluded(RuntimeError):
@@ -110,6 +133,11 @@ class ClickerConfig:
     verify_delay_ms: int = 250       # 复核前等待多久（让刷新后的商店画面稳定）
     stop_on_error: bool = False      # 买后处理出错时是否停止整轮；False=记录错误并继续刷新
     reward_enabled: bool = True      # 自动处理精锐后的晋升奖励弹窗
+    reward_auto_sell: bool = False  # 兼容旧配置；只卖领奖后唯一新增的一格
+    reward_boxes: list[list[int]] = field(default_factory=list)
+    calibration_size: list[int] = field(default_factory=list)
+    refresh_box_size: list[int] = field(default_factory=list)
+    follow_money_digits: bool = False
     reward_match_threshold: float = 0.82  # 奖励选项里匹配"启用目标干员"的分数门槛
     reward_confirm_delay_ms: int = 800    # 先等画面停稳并复核，再决定选哪一个
     # ---- 领精锐奖励时主动避开的干员（独立于上面的买牌模板） ----
@@ -129,8 +157,9 @@ class ClickerConfig:
     bench_region_width: Optional[int] = None
     bench_region_height: Optional[int] = None
     sell_key: str = "X"
+    coin_click_verify: bool = True      # 兼容旧配置，单击核验现仅在经济转叠层时执行
     coin_sell_use_drag: bool = False    # 用完金币后是否拖到右下角出售；False=按X（默认，更稳定）
-    sell_select_offset_y: int = 80      # 点击/拖动选中点的向下偏移（避开上方的装备槽）
+    sell_select_offset_y: int = 0       # 相对于格位本体中心的微调
     sell_min_inliers: int = 8           # 本体特征匹配的最少内点数
     sell_after_buy_ms: int = 500        # 购买后等多久再去备战区找本体
     sell_after_select_ms: int = 1000    # 点击本体后等多久再按出售键/拖拽（太短时无效）
@@ -153,11 +182,16 @@ class ClickerConfig:
     # ---- 自动读资金 / 每张模板的最低资金条件（v2.6.0） ----
     # 与 templates 一一对应；缺省/长度不足按 0 处理（0=不限制，始终可买）。
     template_min_funds: list[int] = field(default_factory=list)
+    fund_cycle: bool = False
+    fund_low: int = 20
+    fund_high: int = 90
+    template_roles: list[str] = field(default_factory=list)
     money_region_left: Optional[int] = None
     money_region_top: Optional[int] = None
     money_region_width: Optional[int] = None
     money_region_height: Optional[int] = None
     money_templates: list[str] = field(default_factory=list)  # 由界面用内置数字模板填充
+    strategy: dict = field(default_factory=dict)
     money_digit_threshold: float = 0.80  # 单个数字与内置 0~9 模板的相关系数门槛
 
     # ---- 序列化 ----
@@ -174,7 +208,7 @@ class ClickerConfig:
             if key not in valid:
                 continue
             try:
-                if key in ("click_x", "click_y", "click_interval_ms", "detect_interval_ms",
+                if key in ("fund_low", "fund_high", "click_x", "click_y", "click_interval_ms", "detect_interval_ms",
                            "after_trigger_ms", "hit_clicks", "verify_delay_ms",
                            "offset_x", "offset_y", "region_left",
                            "region_top", "region_width", "region_height",
@@ -192,6 +226,8 @@ class ClickerConfig:
                              "reward_match_threshold", "money_digit_threshold",
                              "ui_font_scale"):
                     value = float(value)
+                elif key == "strategy":
+                    value=json.loads(json.dumps(value)) if isinstance(value,dict) else {}
                 elif key == "templates":
                     value = [str(x) for x in (value or [])]
                 elif key == "template_enabled":
@@ -209,21 +245,27 @@ class ClickerConfig:
                     value = [bool(x) for x in (value or [])]
                 elif key == "template_use_coins":
                     value = [bool(x) for x in (value or [])]
+                elif key == "template_roles":
+                    value = [str(r) if r in fund_cycle.ROLES else "none" for r in (value or [])]
                 elif key == "template_min_funds":
                     value = [max(0, int(x)) for x in (value or [])]
                 elif key == "coin_templates":
                     value = [str(x) for x in (value or [])]
                 elif key == "money_templates":
                     value = [str(x) for x in (value or [])]
+                elif key in ("refresh_box_size","calibration_size"):
+                    value = [int(n) for n in value]
+                elif key == "reward_boxes":
+                    value = [[int(n) for n in rect] for rect in value]
                 elif key == "reward_exclude_templates":
                     value = [str(x) for x in (value or [])]
                 elif key == "reward_exclude_names":
                     value = [str(x) for x in (value or [])]
                 elif key == "reward_exclude_enabled":
                     value = [bool(x) for x in (value or [])]
-                elif key in ("relative_to_window", "foreground_only", "corner_stop", "single_trigger",
-                             "verify_click", "coin_sell_use_drag", "stop_on_error",
-                             "reward_enabled"):
+                elif key in ("fund_cycle", "relative_to_window", "foreground_only", "corner_stop", "single_trigger",
+                             "verify_click", "coin_sell_use_drag", "coin_click_verify", "stop_on_error",
+                             "reward_enabled", "reward_auto_sell", "follow_money_digits"):
                     value = bool(value)
                 else:
                     value = str(value)
@@ -267,9 +309,11 @@ class ClickerConfig:
         return [i for i in range(len(self.templates)) if i < len(flags) and bool(flags[i])]
 
     def use_coins_template_indices(self) -> list[int]:
-        """返回已开启“买后自动用金币”的模板下标；旧配置默认全关。"""
+        """生效的用币设置。保留原勾选，避免退出资金切换时丢失个人设置。"""
         flags = self.template_use_coins
-        return [i for i in range(len(self.templates)) if i < len(flags) and bool(flags[i])]
+        return [i for i in self.enabled_template_indices()
+                if i < len(flags) and flags[i] and self.template_kind_at(i)=='operator'
+                and (not self.fund_cycle or fund_cycle.role(self,i)==fund_cycle.ECON)]
 
     def enabled_reward_exclude_indices(self) -> list[int]:
         """返回领奖时要主动避开的干员模板下标；旧配置缺 enabled 列表时全部视为启用。"""
@@ -289,6 +333,16 @@ class ClickerConfig:
             return None
         return (int(self.bench_region_left), int(self.bench_region_top),
                 int(self.bench_region_width), int(self.bench_region_height))
+
+    def bench_screen_region(self, origin):
+        """Convert client-relative calibration to Layout coordinates exactly once.
+        The scaled backend handles physical pixel conversion when capturing/clicking.
+        """
+        box = self.bench_region_tuple()
+        if not box or not self.relative_to_window:
+            return box
+        x, y, w, h = box
+        return x + origin[0], y + origin[1], w, h
 
     def coin_region_tuple(self) -> Optional[tuple[int, int, int, int]]:
         if None in (self.coin_region_left, self.coin_region_top,
@@ -348,9 +402,18 @@ class ClickerConfig:
         for i in auto_sell:
             if i < len(self.template_elite_sell) and self.template_elite_sell[i]:
                 raise ValueError(f"模板「{Path(self.templates[i]).name}」不能同时开启「买后立即卖」和「精锐后再卖」。")
+        fund_cycle.validate(self)
+        run_session.validate(self)
         sell_like = sorted(set(auto_sell) | set(elite_sell))
-        if sell_like:
-            if self.hit_clicks != 2:
+        if self.reward_auto_sell and not (self.reward_enabled and self.target_window.strip()):
+            raise ValueError("出售奖励干员需要开启自动处理精锐晋升奖励并设置目标窗口。")
+        if self.calibration_size and (len(self.calibration_size)!=2 or min(self.calibration_size)<360
+                                      or max(self.calibration_size)>8192):
+            raise ValueError("标定分辨率无效，请重新保存五区标定。")
+        if (sell_like or self.reward_auto_sell or self.fund_cycle) and self.reward_boxes:
+            bench.validate_boxes(self.reward_boxes)
+        if sell_like or self.reward_auto_sell or self.fund_cycle:
+            if sell_like and self.hit_clicks != 2:
                 raise ValueError("已开启卖干员策略时，「命中后点击」必须是 2 次（选中 + 确认购买）。")
             if self.bench_region_tuple() is None:
                 raise ValueError("已开启卖干员策略，请先标定「备战区区域」（或者手动填入 左, 上, 宽, 高）。")
@@ -417,10 +480,10 @@ class ClickerConfig:
                 raise ValueError(f"模板「{Path(self.templates[i]).name}」的「最低资金」不能小于 0。")
             if amount > 0:
                 min_fund_indices.append(i)
-        if min_fund_indices:
+        if min_fund_indices or self.fund_cycle or self.strategy.get('reserve'):
             mr = self.money_region_tuple()
             if mr is None:
-                raise ValueError("有模板设置了「最低资金」条件，请先在高级设置里标定「资金数字区域」。")
+                raise ValueError("资金策略需要先在高级设置里标定「资金数字区域」。")
             if mr[2] <= 0 or mr[3] <= 0:
                 raise ValueError("资金数字区域的宽和高必须大于 0。")
             if not (0.0 < self.money_digit_threshold <= 1.0):
@@ -507,6 +570,7 @@ def load_template(path: str | Path) -> TemplateImage:
     try:
         with Image.open(p) as im:
             im.load()
+            preset=im.info.get("StackOperator","")
             if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
                 rgba = im.convert("RGBA")
                 bg = Image.new("RGBA", rgba.size, (24, 24, 24, 255))
@@ -519,6 +583,8 @@ def load_template(path: str | Path) -> TemplateImage:
         raise ValueError(f"不是可识别的图片：{p.name}") from exc
     if arr.ndim != 3 or arr.shape[0] < 2 or arr.shape[1] < 2:
         raise ValueError(f"模板图片太小或格式异常：{p.name}")
+    if preset in stack_cards.NAMES:
+        return TemplateImage(path=str(p),rgb=arr,stack_name=preset,reduced=stack_cards.coarse(arr))
     return TemplateImage(path=str(p), rgb=arr)
 
 
@@ -543,12 +609,43 @@ def match_one(screen_rgb: np.ndarray, template: TemplateImage) -> MatchResult:
                        template_width=tw, template_height=th)
 
 
+def purchase_template(template: TemplateImage, economy=False) -> TemplateImage:
+    """Bind name and alliance crops without changing user images or reward templates."""
+    if template.shop_text:
+        return template
+    key = shop_names.key_for(template.stack_name, template.rgb, economy)
+    if not key:
+        return template
+    return TemplateImage(template.path, shop_names.load()[key],
+                         stack_name=template.stack_name, shop_text=key)
+
+
+def match_purchase(shot, template: TemplateImage, prepared=None) -> MatchResult:
+    if not template.shop_text:
+        return match_one(shot, template)
+    if prepared is None:
+        prepared = shop_names.prepare(shot)
+    score, x, y, w, h = shop_names.search(prepared, template.shop_text)
+    return MatchResult(score, x, y, template_width=w, template_height=h)
+
+
 def best_match(screen_rgb: np.ndarray,
                templates: Sequence[TemplateImage]) -> MatchResult:
     """在所有模板中取分数最高的一个。"""
     best = MatchResult()
+    small = prepared = None
     for idx, template in enumerate(templates):
-        r = match_one(screen_rgb, template)
+        if template.shop_text:
+            if prepared is None:
+                prepared = shop_names.prepare(screen_rgb)
+            r = match_purchase(screen_rgb, template, prepared)
+        elif template.reduced is not None and screen_rgb is not None and min(screen_rgb.shape[:2])>=6:
+            if small is None:
+                small=stack_cards.coarse(screen_rgb)
+            score,x,y=stack_cards.search(screen_rgb,small,template.rgb,template.reduced)
+            r=MatchResult(score,x,y,idx,template.width,template.height)
+        else:
+            r = match_one(screen_rgb, template)
         if r.score > best.score:
             r.template_index = idx
             best = r
@@ -732,66 +829,114 @@ def load_money_digit_templates(paths: Sequence[str | Path]) -> np.ndarray:
     return np.stack(templates)
 
 
+def _money_pass(light, cut, templates, threshold):
+    """Segment a whole row. A partial component must not silently drop a digit."""
+    mask = (light >= cut).astype(np.uint8)
+    height, width = mask.shape
+    boxes = []
+    for x,y,w,h,area in cv2.connectedComponentsWithStats(mask, 8)[2][1:]:
+        if area < max(6, .01 * height**2):
+            continue
+        if (h < max(10, height * .46) or w < 3 or not .17 <= w/h <= 1.05
+                or not .09 <= area/(w*h) <= .88):
+            return None
+        boxes.append(tuple(map(int,(x,y,w,h))))
+    if not 1 <= len(boxes) <= 4:
+        return None
+    boxes.sort()
+    left,top,_,size = boxes[0]
+    right = boxes[-1][0]+boxes[-1][2]
+    if abs((left+right-width)/2) > max(3, .34*size):
+        return None
+    digits = []
+    scores = []
+    last = left
+    for x,y,w,h in boxes:
+        if (abs(y-top) > .18*size or abs(h-size) > .20*size
+                or x-last > .58*size or x<last):
+            return None
+        last = x+w
+        # Keep the anti-aliased stroke edges for template correlation.
+        part = light[y:y+h,x:x+w]
+        glyph = _normalized_money_glyph(part)
+        sims = templates @ glyph / glyph.size
+        best = int(sims.argmax())
+        score = float(sims[best])
+        if score < threshold or score-float(np.partition(sims,-2)[-2]) < MONEY_DIGIT_MIN_MARGIN:
+            return None
+        digits.append(str(best))
+        scores.append(score)
+    if len(digits)>1 and digits[0]=='0':
+        return None
+    return int(''.join(digits)), min(scores)
+
+
 def read_money_amount(shot: np.ndarray, digit_templates: np.ndarray,
                       digit_threshold: float = 0.80) -> Optional[tuple[int, float]]:
-    """从「资金数字区域」的小截图里读金色资金数字。
-
-    识别方法：HSV 取明亮金色像素 → 连通域分离单个数位 → 统一缩到 24x34、
-    z-score 后与内置 0~9 平均字形做相关系数比较。只接受 1~4 位、每一位
-    的最高分都 ≥ digit_threshold 且明显高于第二名的读数；否则返回 None（不猜）。
-    """
-    if shot is None or getattr(shot, "ndim", 0) != 3 or shot.shape[0] < 10:
-        return None
-    try:
-        hsv = cv2.cvtColor(shot, cv2.COLOR_RGB2HSV)
-        h, s, v = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
-        mask = ((v >= 140) & (s >= 60)).astype(np.uint8)
-        count, _labels, stats, _centroids = cv2.connectedComponentsWithStats(mask, 8)
-    except cv2.error:
+    """Use independent stroke boundaries and require agreement on the complete amount."""
+    if (shot is None or getattr(shot, "ndim", 0) != 3 or shot.shape[0] < 10
+            or shot.shape[1] < 3 or shot.shape[2] != 3):
         return None
     templates = np.asarray(digit_templates, dtype=np.float32)
-    if templates.ndim != 2 or templates.shape[0] != 10:
+    if templates.shape != (10, MONEY_DIGIT_SIZE[0]*MONEY_DIGIT_SIZE[1]):
         return None
-    glyphs: list[tuple[int, int, int, int]] = []
-    for i in range(1, count):
-        x, y, w, h = (int(stats[i, 0]), int(stats[i, 1]),
-                      int(stats[i, 2]), int(stats[i, 3]))
-        area = int(stats[i, 4])
-        if 18 <= h <= 34 and 8 <= w <= 30 and 80 <= area <= 500:
-            glyphs.append((x, y, w, h))
-    if not glyphs:
+    if shot.dtype != np.uint8:
         return None
-    # 同一位数的字顶级基本对齐；把 y 相近的框归成一行，按从上到下试。
-    rows: list[list[tuple[int, int, int, int]]] = []
-    for g in sorted(glyphs, key=lambda q: q[1]):
-        for row in rows:
-            if abs(row[0][1] - g[1]) <= 8:
-                row.append(g)
-                break
-        else:
-            rows.append([g])
-    rows.sort(key=lambda row: min(q[1] for q in row))
-    for row in rows:
-        row = sorted(row, key=lambda q: q[0])
-        if not (1 <= len(row) <= 4):
-            continue
-        digits: list[int] = []
-        confidences: list[float] = []
-        ok = True
-        for x, y, w, h in row:
-            z = _normalized_money_glyph(mask[y:y + h, x:x + w])
-            sims = templates @ z / float(z.size)
-            best = int(np.argmax(sims))
-            best_score = float(sims[best])
-            second_score = float(np.partition(sims, -2)[-2])
-            if best_score < digit_threshold or best_score - second_score < MONEY_DIGIT_MIN_MARGIN:
-                ok = False
-                break
-            digits.append(best)
-            confidences.append(best_score)
-        if ok:
-            return int("".join(str(d) for d in digits)), min(confidences)
-    return None
+    if shot.shape[0] < 23:
+        shot = cv2.resize(shot,None,fx=2,fy=2,interpolation=cv2.INTER_CUBIC)
+    hue,sat,value = cv2.split(cv2.cvtColor(shot,cv2.COLOR_RGB2HSV))
+    peak = int(value.max())
+    base = float(np.median(value))
+    gold = (hue>=12) & (hue<=39) & (sat>=60)
+    if peak < 95 or gold.mean() < .04:
+        return None
+
+    def consensus(light, fractions):
+        contrast = float(light.max())
+        if contrast < 40:
+            return None
+        votes = []
+        for fraction in fractions:
+            result = _money_pass(light,contrast*fraction,templates,digit_threshold)
+            if result is not None:
+                votes.append(result)
+        if len(votes)<2 or len({v[0] for v in votes})!=1:
+            return None
+        return votes[0][0], min(v[1] for v in votes)
+
+    if peak>=150 and base<165:
+        light = np.where(gold, np.maximum(value.astype(np.float32)-base,0),0)
+        return consensus(light,(.44,.60,.73))
+
+    # Under a gold flash, red is clipped; under a fade, blue loses contrast.
+    # Require agreement from both usable channels at multiple stroke boundaries.
+    if gold.mean() < .30:
+        return None
+    channels = (1,2) if base>=165 else (0,1)
+    matches = []
+    for channel in channels:
+        plane = shot[:,:,channel].astype(np.float32)
+        result = consensus(np.maximum(plane-np.median(plane),0),(.40,.48,.60,.72))
+        if result is None:
+            return None
+        matches.append(result)
+    if matches[0][0]!=matches[1][0]:
+        return None
+    return matches[0][0], min(m[1] for m in matches)
+
+
+def read_funds(backend, bbox, follow, templates, threshold):
+    frame=regions.money_chip(backend.grab,bbox,follow)
+    got=read_money_amount(frame,templates,threshold)
+    if (got is None and isinstance(backend,viewport.Scaled)
+            and backend.actual!=backend.reference):
+        # A second pass in native pixels avoids fractional resampling of thin digits.
+        x,y,w,h=bbox
+        raw_box=(*backend.physical(x,y),round(w*backend.sx),round(h*backend.sy))
+        chip=regions.money_chip(backend.raw.grab,raw_box,follow)
+        backend.check()
+        got=read_money_amount(chip,templates,threshold)
+    return got
 
 
 def find_sell_button_center(screen_rgb: np.ndarray, target_x: int, target_y: int
@@ -848,6 +993,7 @@ class BodyTemplate:
     descriptors: np.ndarray
     width: int
     height: int
+    model_index: int | None = None
 
 
 @dataclass
@@ -856,11 +1002,16 @@ class BodyMatch:
     matches: int = 0
     x: int = 0
     y: int = 0
+    center: tuple[int,int] | None = None
 
 
 def load_body_template(path: str | Path) -> BodyTemplate:
     """读取一张干员本体图片并预先计算 SIFT 特征。"""
     img = load_template(path)
+    index = prts_catalog.model_index(path)
+    if index is not None:
+        points, descriptors = prts_catalog.poses(index)[0]
+        return BodyTemplate(str(path), points, descriptors, img.width, img.height, index)
     gray = cv2.cvtColor(img.rgb, cv2.COLOR_RGB2GRAY)
     try:
         sift = cv2.SIFT_create()
@@ -889,6 +1040,9 @@ def find_body_match(screen_rgb: np.ndarray, body: BodyTemplate,
         return BodyMatch()
     try:
         gray = cv2.cvtColor(screen_rgb, cv2.COLOR_RGB2GRAY)
+        if body.model_index is not None:
+            result = prts_catalog.match(gray, body.model_index, min_inliers)
+            return BodyMatch(*result) if result else BodyMatch()
         sift = cv2.SIFT_create()
         keypoints, descriptors = sift.detectAndCompute(gray, None)
         if descriptors is None or len(keypoints) < 4:
@@ -925,7 +1079,15 @@ def find_body_match(screen_rgb: np.ndarray, body: BodyTemplate,
     xi, yi = int(round(float(cx))), int(round(float(cy)))
     if not (0 <= xi < w and 0 <= yi < h):
         return BodyMatch(inliers=inliers, matches=len(good))
-    return BodyMatch(inliers=inliers, matches=len(good), x=xi, y=yi)
+    # A cropped face is not a full body. Project a centre only for tall body templates.
+    center = None
+    if body.height >= 85 and body.height >= body.width*.85:
+        affine,_ = cv2.estimateAffinePartial2D(src[inlier_mask],dst[inlier_mask],method=cv2.LMEDS)
+        if affine is not None and .45<affine[0,0]<2.2 and abs(affine[1,0])<.3:
+            mx,my = np.rint(affine @ [body.width/2,body.height/2,1]).astype(int)
+            if 0<=mx<w and 0<=my<h and abs(mx-xi)<45 and abs(my-yi)<60:
+                center = (int(mx),int(my))
+    return BodyMatch(inliers=inliers, matches=len(good), x=xi, y=yi, center=center)
 
 
 # ---------------------------------------------------------------------------
@@ -982,8 +1144,15 @@ class Engine(threading.Thread):
         self._log_callback = log_callback
         self._finished_callback = finished_callback
         self._stop_event = threading.Event()
+        self.front_library = None
+        self.diagnostic_root = None
+        self.latest_report = None
+        self._episode = None
+        self._purchase = None
         self._requested_reason = ""
         self._state_lock = threading.Lock()
+        self._fund_guard=fund_guard.FundGuard()
+        self.session=None
 
     # ---- 线程安全的控制 / 快照 ----
     def request_stop(self, reason: str = "用户停止") -> None:
@@ -1027,20 +1196,29 @@ class Engine(threading.Thread):
         return region, base, origin
 
     def _read_money(self, cfg: ClickerConfig,
-                    digit_templates: np.ndarray) -> Optional[tuple[int, float]]:
+                    digit_templates: np.ndarray, frame=None) -> Optional[tuple[int, float]]:
         """截取「资金数字区域」并读数；只会在有高匹配候选时按需调用。"""
         mr = cfg.money_region_tuple()
         if mr is None:
             return None
         _region, _base, origin = self.screen_geometry()
         bbox = (origin[0] + mr[0], origin[1] + mr[1], mr[2], mr[3])
-        for attempt in range(2):
-            got = read_money_amount(self.backend.grab(bbox), digit_templates,
-                                    cfg.money_digit_threshold)
+        # The two settled shop frames are distinct captures. Reuse their
+        # independent digit readings, never the same pixels for both votes.
+        if frame is not None and frame.prior is not None:
+            prior,frame.prior=frame.prior,None
+            previous=read_funds(prior,bbox,cfg.follow_money_digits,digit_templates,cfg.money_digit_threshold)
+            self._fund_guard.check(previous)
+        for attempt in range(3):
+            source=frame if attempt==0 and frame is not None else self.backend
+            raw=read_funds(source,bbox,cfg.follow_money_digits,digit_templates,cfg.money_digit_threshold)
+            got=self._fund_guard.check(raw)
             if got is not None:
                 return got
-            if attempt == 0 and self._stop_event.wait(0.06):
-                break
+            if attempt<2 and self._stop_event.wait(.06):break
+        if self.session:
+            self.session.stats['资金异常']+=1
+            self.session.log_error('资金无法确认','资金')
         return None
 
     def _adjust_coin_target_after_zoom(self, cfg: ClickerConfig, body: BodyTemplate,
@@ -1105,26 +1283,42 @@ class Engine(threading.Thread):
         return fallback_x, fallback_y
 
     def _use_equipment_coins(self, cfg: ClickerConfig, coin_templates: Sequence[TemplateImage],
-                             target_x: int, target_y: int, body: BodyTemplate) -> bool:
+                             target_x: int, target_y: int, body: BodyTemplate, *, promoted=False, economy=False, settlement=None) -> bool:
         """从装备槽区域找到盟约之币，逐个拖到刚买的干员身上。
 
-        返回 True 表示处理完（至少用了一枚，且当前看不到金币了）；
-        False 表示用户请求停止。找不到任何金币或拖完仍看到金币时抛出 RuntimeError。
+        已核对的精锐可在确认没有可用金币后继续出售。拖动失败或状态不明仍停止。
+        False 表示用户请求停止。
         """
-        def locate():
+        def capture():
             cr = cfg.coin_region_tuple()
             if cr is None:
                 raise RuntimeError("买后自动用金币缺少装备槽区域。")
             _region, _base, origin = self.screen_geometry()
             bbox = (origin[0] + cr[0], origin[1] + cr[1], cr[2], cr[3])
-            results = find_template_matches(
-                self.backend.grab(bbox), coin_templates,
-                threshold=cfg.coin_match_threshold, max_results=8, nms_radius=24,
-            )
-            return [
-                (bbox[0] + r.center[0], bbox[1] + r.center[1], r.score)
-                for r in results
-            ]
+            results = coin_vision.locate(self.backend.grab(bbox), coin_templates, cfg.coin_match_threshold)
+            return [(bbox[0]+x, bbox[1]+y, score) for x,y,score in results]
+
+        def locate():
+            previous = capture()
+            for _ in range(5):
+                if self._stop_event.wait(.08):
+                    return []
+                now = capture()
+                radius = max(6, cfg.coin_region_width*.032)
+                if len(previous)==len(now) and all(
+                    any(math.hypot(x-a,y-b) < radius for a,b,_ in previous) for x,y,_ in now
+                ):
+                    return now
+                previous = now
+            raise RuntimeError("装备栏多次检测不一致，已取消操作，未出售。")
+
+        def feedback():
+            title = cfg.target_window
+            origin = self.backend.client_origin(title)
+            size = self.backend.client_size(title)
+            if not origin or not size or not self.backend.is_foreground(title):
+                raise RuntimeError("游戏不在前台，已取消金币操作。")
+            return coin_feedback.check(self.backend.grab((*origin,*size)))
 
         # 录屏里玩家实际把金币放到干员脚边/下半身，放到上半身 SIFT 中心点
         # 游戏不认。所以先按向下偏移的落点试，失败再换几个稍高/稍低的位置。
@@ -1135,13 +1329,88 @@ class Engine(threading.Thread):
                 offsets.append(value)
         offset_index = 0
         used = 0
+        probe = None
+        pending = {}
+        first = None
+        if economy and settlement is None:
+            # Ordinary purchases and sales use visible coins without opening equipment.
+            first = locate()
+            if self._stop_event.is_set():
+                return False
+            if not first:
+                if any(feedback()):
+                    raise RuntimeError("装备详情仍未关闭，已暂停金币操作。")
+                self._log("经济组未检测到可用金币，跳过拖用。")
+                return True
+        elif settlement is not None:
+            hidden = set()
+            try:
+                probe = coin_probe.Probe(self.backend,cfg,self._stop_event,self._log)
+                x,y,w,h = probe.box
+                def strip():
+                    probe.guard()
+                    return self.backend.grab(probe.box)
+                def position(decision):
+                    if not decision.point:
+                        return None
+                    dx,dy,score=decision.point
+                    return x+dx,y+dy,score
+
+                # Exactly one pass. A drag or sale retry must never re-open a slot.
+                decisions=coin_decision.scan(strip,coin_templates,cfg.coin_match_threshold,self._stop_event.wait)
+                checks=sum(d.status=='check' for d in decisions)
+                self._log(f"切组核验一次：{5-checks} 格结果清晰，{checks} 格需单击核验。")
+                for i,decision in enumerate(decisions):
+                    if decision.status=='empty':
+                        continue
+                    point=position(decision)
+                    if decision.status=='check':
+                        self._log(f"第 {i+1} 格{decision.reason}，单击核验。")
+                        confirmed=probe.test(i,point)
+                        if point and not confirmed:
+                            raise RuntimeError(f"第 {i+1} 格疑似金币，但单击未确认，已停止。")
+                        point=confirmed
+                        if point:
+                            hidden.add(i)
+                    if point:
+                        pending[i]=point
+                probe.ready()
+                if not pending:
+                    if locate() or any(feedback()):
+                        raise RuntimeError("核验后装备栏发生变化，未清仓。")
+                    if self._stop_event.is_set():
+                        return False
+                    self._log("切组核验完成，没有余币。")
+                    return True
+            except InterruptedError:
+                return False
+        if promoted and not economy and not probe:
+            first=locate()
+            if self._stop_event.is_set():
+                return False
+            if not first and not any(feedback()):
+                self._log("未检测到可用盟约之币，继续处理已确认的精锐。")
+                return True
+        if economy and body is None:
+            raise RuntimeError("还有余币或装备状态不清楚，但没有可确认的经济余牌。已暂停，未操作其他干员。")
         for _attempt in range(8):
             if self._stop_event.is_set():
                 return False
             if (cfg.foreground_only and cfg.target_window.strip()
                     and not self.backend.is_foreground(cfg.target_window)):
                 raise RuntimeError("目标窗口已不在前台，买后自动用金币已停止。")
-            found = locate()
+            if probe:
+                if not pending:
+                    break
+                pos = max(pending)
+                try:
+                    probe.ready()
+                except InterruptedError:
+                    return False
+                found = [pending[i] for i in sorted(pending,reverse=True)]
+            else:
+                found = first if first is not None else locate()
+                first = None
             if not found:
                 break
             before_count = len(found)
@@ -1154,8 +1423,25 @@ class Engine(threading.Thread):
                 + (f"（落点向下偏移 {offset}px）" if offset else "")
             )
 
+            if any(feedback()):
+                raise RuntimeError("装备详情仍未关闭，已取消本次拿取。")
+            if self._stop_event.is_set():
+                return False
+
             def adjusted(off=offset):
+                # Only a drag is in progress here. A discard target alone cannot identify the item.
+                for _ in range(7):
+                    if self._stop_event.is_set():
+                        raise RuntimeError("已停止，取消此次金币拖动。")
+                    trash, coin = feedback()
+                    if trash and coin:
+                        break
+                    self._stop_event.wait(.055)
+                else:
+                    raise RuntimeError("拖动时未同时确认盟约之币名称和销毁标志，取消拖动并停止。")
                 nx, ny = self._adjust_coin_target_after_zoom(cfg, body, target_x, target_y)
+                if self._stop_event.is_set() or not self.backend.is_foreground(cfg.target_window):
+                    raise RuntimeError("已取消金币拖动。")
                 return nx, ny + off
 
             self.backend.drag(
@@ -1167,6 +1453,36 @@ class Engine(threading.Thread):
             if self._stop_event.wait(cfg.coin_after_drag_ms / 1000.0):
                 return False
 
+            if probe:
+                try:
+                    probe.ready()
+                    # Passive evidence only. Keep the initial list for obscured coins.
+                    visible={int((px-x)*5//w):(px,py,score) for px,py,score in locate()}
+                    if self._stop_event.is_set():
+                        return False
+                    if visible.keys()-pending.keys():
+                        raise RuntimeError("出现额外金币，装备位置可能变化，已停止。")
+                    for i in pending:
+                        if i in visible:
+                            pending[i]=visible[i]
+                        elif i!=pos and i not in hidden:
+                            raise RuntimeError("尚未使用的金币消失，已停止。")
+                    if pos not in visible:
+                        if pos in hidden:
+                            settlement.confirm_credit(used+1,probe)
+                        del pending[pos]
+                        used += 1
+                        self._fund_guard.coin()
+                        if self.session:self.session.stats['金币']+=1
+                        offset_index = 0
+                        self._log(f"切组清币：第 {pos+1} 格已消耗，累计使用 {used} 枚。")
+                    else:
+                        offset_index += 1
+                        self._log(f"第 {pos+1} 格仍有金币，调整投放位置。")
+                except InterruptedError:
+                    return False
+                continue
+
             # 画面切回正常比例需要一点时间。若一时看不到金币，先短时间轮询；
             # 如果金币真的已经用完，这里就会一直是 0。
             after = locate()
@@ -1177,8 +1493,14 @@ class Engine(threading.Thread):
                     after = locate()
                     if after:
                         break
+            if self._stop_event.is_set():
+                return False
             if len(after) < before_count:
+                if len(after)!=before_count-1 or any(feedback()):
+                    raise RuntimeError("松手后金币数量或界面异常，已停止，未继续出售。")
                 used += 1
+                self._fund_guard.coin()
+                if self.session:self.session.stats['金币']+=1
                 offset_index = 0
                 self._log(
                     f"买后自动用金币：松开后金币 {before_count} → {len(after)} 枚，"
@@ -1191,17 +1513,19 @@ class Engine(threading.Thread):
                 "这次没有用掉；换一个更靠近脚下的落点重试。"
             )
 
+        if self._stop_event.is_set():
+            return False
         if used == 0:
             raise RuntimeError(
                 "买后自动用金币：在装备槽区域里没有找到盟约之币，或连续拖动都没能消耗金币；"
                 "已停止，没有卖掉刚买的干员。请检查「装备槽区域」、金币模板、遮挡和落点。"
             )
-        if locate():
+        if pending or locate() or any(feedback()):
             raise RuntimeError(
                 "买后自动用金币：多次拖动后装备槽里仍能看到盟约之币，已停止（最多尝试 8 次）。"
                 "请确认拖拽是否成功、目标是否是刚买的干员。"
             )
-        self._log(f"买后自动用金币：已使用 {used} 枚金币，接着卖刚买的干员。")
+        self._log(f"装备栏核对完成，已使用 {used} 枚盟约之币。")
         return True
 
     def _find_sell_button_on_screen(self, cfg: ClickerConfig, sx: int, sy: int
@@ -1234,7 +1558,297 @@ class Engine(threading.Thread):
         return (origin[0] + int(round(width * 0.926)),
                 origin[1] + int(round(height * 0.854)))
 
-    def _handle_reward_screen(self, cfg: ClickerConfig, shot: np.ndarray,
+    def _reward_layout(self, cfg):
+        title = cfg.target_window
+        origin = self.backend.client_origin(title)
+        size = self.backend.client_size(title)
+        if not origin or not size or not self.backend.is_foreground(title):
+            raise RewardSaleInterrupted("奖励出售：游戏窗口不可用或已离开前台，停止操作。")
+        return bench.Layout(origin, size, tuple(map(tuple, cfg.reward_boxes)))
+
+    def _reward_guard(self, cfg, layout):
+        if self._stop_event.is_set():
+            return False
+        if cfg.corner_stop:
+            x, y = self.backend.cursor_pos()
+            if x <= 2 and y <= 2:
+                self.request_stop("鼠标移到屏幕左上角，紧急停止")
+                return False
+        if layout != self._reward_layout(cfg):
+            raise RewardSaleInterrupted("奖励出售：窗口位置或尺寸已变化，停止操作。")
+        return not self._stop_event.is_set()
+
+    def _clear_sale_cursor(self,cfg,layout):
+        # The game draws its own pointer. Never classify a covered cell as empty.
+        if not layout or not self._reward_guard(cfg,layout):return
+        move=getattr(self.backend,'move_cursor',None)
+        if move is None:return
+        x,y=self.backend.cursor_pos()
+        if isinstance(self.backend,viewport.Scaled):
+            if not hasattr(self.backend.raw,'move_cursor'):return
+            x,y=self.backend.logical(x,y)
+        l,t,w,h=layout.bounds()
+        if l-55<=x<=l+w+55 and t-65<=y<=t+h+65 and self._reward_guard(cfg,layout):
+            move(*layout.point(1530,430))
+
+    def _recognize_bench(self, layout, previous=None):
+        return layout.capture(self.backend).recognize(
+            self.front_library, previous, self._stop_event.is_set)
+
+    def _remember_purchase(self, cfg):
+        """Keep unprocessed frames out of the refresh path. Match only on a reward."""
+        self._purchase = None
+        if cfg.reward_enabled and (cfg.reward_auto_sell or cfg.fund_cycle or (self.session and self.session.bound)):
+            layout = self._reward_layout(cfg)
+            if self._reward_guard(cfg,layout):
+                self._purchase = flow.Purchase(layout,layout.capture(self.backend))
+
+    def _observe_purchase(self, cfg, pause=0.):
+        history = self._purchase
+        if not history:
+            return
+        if not history.valid(history.layout):
+            self._purchase = None
+            return
+        if not self._stop_event.wait(pause) and self._reward_guard(cfg, history.layout):
+            history.observe(history.layout.capture(self.backend))
+
+    def _report(self, reason, success=False):
+        episode = self._episode
+        if not episode or episode.done:
+            return
+        episode.done = True
+        episode.sold = success
+        if self.diagnostic_root is None:
+            return
+        try:
+            import diagnostics
+            self.latest_report = diagnostics.record(
+                self.diagnostic_root, episode.before, episode.after, reason, episode.added,
+                episode.elites, success, episode.early)
+            if self.latest_report["warning"]:
+                self._log(self.latest_report["warning"])
+            elif self.latest_report["path"]:
+                self._log("奖励诊断已保存至 " + self.latest_report["path"])
+        except Exception as exc:
+            self._log(f"无法保存奖励诊断：{exc}")
+
+    def _reward_baseline(self, cfg, layout):
+        episode = self._episode
+        br = layout.bounds() if layout.boxes else cfg.bench_screen_region(layout.origin)
+        if not layout.fits(br):
+            episode.reason = "整排十格未包含在标定范围，或画面比例不符。"
+            self._log("奖励出售：" + episode.reason)
+            episode.before = self._recognize_bench(layout)
+            return None
+        history = self._purchase
+        self._purchase = None
+        if history and not history.valid(layout):
+            history = None
+        first = self._recognize_bench(layout)
+        episode.before = first
+        if self._stop_event.wait(.12) or not self._reward_guard(cfg, layout):
+            return None
+        second = self._recognize_bench(layout,first)
+        if not flow.stable_pair(first,second):
+            # Let the last part of the promotion effect settle before using history.
+            if self._stop_event.wait(.12) or not self._reward_guard(cfg,layout):
+                return None
+            first,second = second,self._recognize_bench(layout)
+        before = flow.baseline(episode,first,second,history,self.front_library,self._stop_event.is_set)
+        if before is None:
+            episode.reason = episode.reason or "提前记录和当前格位冲突，无法确认原有干员。"
+            self._log("奖励出售：" + episode.reason)
+            return None
+        if self.session:
+            self.session.root_merge(before,history)
+            if self.session.row is None:
+                self.session.record(before)
+                if self.session.opt.get('initial',False):
+                    self.session.ordinary={i for i in before.occupied if run_session.label(before,i)}
+                    self.session.status()
+        if before is not second:
+            self._log("奖励出售：弹窗遮挡，使用合成后两次一致的提前采样。")
+        if episode.elites:
+            self._log(f"奖励出售：购买前同名两格已合成，第 {min(episode.elites)+1} 格为精锐。")
+        self._log(f"奖励出售：领奖前 {before.describe()}（● 有人，○ 空位，? 不确定）")
+        if before.hits:
+            self._log("领奖前识别：" + before.identities())
+        return before
+
+    def _sell_reward(self, cfg, layout, before, region):
+        episode = self._episode
+        if self._stop_event.wait(max(.45, cfg.sell_after_buy_ms / 1000)):
+            return
+        last = None
+        stable = 0
+        for _ in range(12):
+            if self._stop_event.wait(.12) or not self._reward_guard(cfg, layout):
+                return
+            current = self._recognize_bench(layout,before)
+            episode.after = current
+            change = flow.candidate(before,current)
+            if change is None:
+                stable = 0
+                continue
+            index,merged = change
+            identity = current.hits.get(index)
+            key = (index,merged,identity.id if identity else None)
+            stable = stable+1 if key==last else 1
+            last = key
+            if stable>=3:
+                break
+        else:
+            reason = flow.explain(before,current)
+            self._log(f"奖励出售：领奖后 {current.describe()}，{reason}，跳过。")
+            if current.hits:
+                self._log("领奖后识别：" + current.identities())
+            self._report(reason)
+            return
+        if self.session:
+            self.session.reward(before,current,index,merged)
+        expected = before
+        if merged:
+            pair = flow.promoted(before,current)[1]
+            expected = flow.without(before,pair)
+            episode.elites.add(index)
+            self._log(f"奖励触发二次合成：原第 {min(pair)+1}、{max(pair)+1} 格同名，精锐位于第 {index+1} 格。")
+        else:
+            episode.added = index
+        if not self._reward_guard(cfg,layout):
+            return
+        next_shot = self.backend.grab(region)
+        has_next = bool(find_reward_option_centers(next_shot))
+        if merged and not has_next:
+            for _ in range(9):
+                if self._stop_event.wait(.10) or not self._reward_guard(cfg,layout):return
+                next_shot=self.backend.grab(region)
+                if find_reward_option_centers(next_shot):
+                    has_next=True
+                    break
+        if merged and index in pair and not has_next:
+            # A disappearing duplicate alone could be a transfer to the board.
+            # Require a new promotion pane or a demonstrably new slot.
+            reason="同名干员减少，但原位没有新的晋级弹窗佐证，保留原位干员。"
+            self._log(reason)
+            self._report(reason)
+            return
+        if has_next:
+            if not merged or episode.depth>=9:
+                raise RewardSaleInterrupted("奖励出售：还有未确认的奖励选项，已停止。")
+            self._log("同名晋级又触发三选一，先处理下一次奖励，再复核合成位。")
+            if not self._handle_reward_screen(cfg,next_shot,region,*episode.options):
+                raise RewardSaleInterrupted("连续晋级：后续奖励未确认，已停止。")
+            if self._stop_event.is_set():
+                return
+            if not self._reward_guard(cfg,layout):
+                return
+            removed=episode.nested_removed
+            if removed:
+                if index in removed or removed & set(pair):
+                    raise RewardSaleInterrupted('连续晋升与上次合成位置冲突，已停止。')
+                before=flow.without(before,removed)
+                expected=flow.without(expected,removed)
+                current=flow.without(current,removed)
+        if self.session and not cfg.reward_auto_sell:
+            episode.done=episode.kept=True
+            self._log('奖励已记录，按设置保留奖励干员。')
+            return
+        # Always match independently immediately before the click. Never accept
+        # a cached identity from a frame taken before a chained choice.
+        check = self._recognize_bench(layout)
+        episode.after = check
+        if (flow.candidate(before,check)!=change or not bench.same_units(current, check)
+                or (identity and (index not in check.hits or check.hits[index].id!=identity.id))):
+            reason = "点击前的独立复核不一致，跳过出售。"
+            self._log("奖励出售：" + reason)
+            self._report(reason)
+            return
+        sx, sy = layout.target(index)
+        if index in check.hits:
+            m=check.hits[index]
+            self._log(f"奖励干员：{m.label}（匹配 {m.votes} 个位置，连续三帧确认）。")
+        else:
+            self._log("奖励干员：未匹配具体外观，已通过原有空位、等阶标和本体差异复核。")
+        kind="合成精锐" if merged else "新增"
+        self._log(f"奖励出售：领奖后 {check.describe()}，{kind}第 {index+1} 格，选中 ({sx}, {sy})。")
+        if not self._reward_guard(cfg,layout):
+            return
+        if find_reward_option_centers(self.backend.grab(region)):
+            raise RewardSaleInterrupted("奖励出售：点击前又出现奖励弹窗，没有出售。")
+        if not self._reward_guard(cfg,layout):
+            return
+        if self.session and not run_session.label(check,index):raise RewardSaleInterrupted("奖励干员缺少可核对的姓名，未点击。")
+        self.backend.click(sx,sy)
+        if self._stop_event.wait(max(1000, cfg.sell_after_select_ms)/1000):
+            return
+        if not self._reward_guard(cfg,layout):
+            return
+        selected=layout.capture(self.backend)
+        if (not bench.selection_changed(check,selected)
+                or find_reward_option_centers(self.backend.grab(region))):
+            raise RewardSaleInterrupted("奖励出售：未看到选中反馈，未按出售键，已停止。")
+        if not self._reward_guard(cfg,layout):
+            return
+        key=cfg.sell_key.strip().upper()
+        if self.session:
+            self.session.verify(layout,run_session.label(check,index))
+        self.backend.key_tap(ord(key))
+        if self._stop_event.wait(max(250, cfg.sell_after_key_ms)/1000):
+            return
+        self._clear_sale_cursor(cfg,layout)
+        stable=0
+        for _ in range(12):
+            if self._stop_event.wait(.12) or not self._reward_guard(cfg,layout):
+                return
+            after=self._recognize_bench(layout,expected)
+            stable=stable+1 if (bench.restored(expected,after,index)
+                                and expected.empty<=after.empty) else 0
+            if stable>=2:
+                reason=f"第 {index+1} 格已空，其余干员仍在，确认奖励已卖出。"
+                if episode.parent and merged:
+                    episode.parent.nested_removed=set(pair)|episode.nested_removed
+                if self.session:self.session.sold(index,after,reward=True)
+                self._report(reason,True)
+                self._log("奖励出售：" + reason)
+                return
+        raise RewardSaleInterrupted(f"奖励出售：按 {key} 后未确认备战区恢复，已停止，不重复按键。")
+
+    def _handle_reward_screen(self,cfg,shot,region,templates,labels=(),
+                              excluded_templates=(),excluded_labels=()):
+        options=(templates,labels,excluded_templates,excluded_labels)
+        if not cfg.reward_auto_sell and not (self.session and self.session.bound):
+            return self._choose_reward(cfg,shot,region,*options)
+        if not find_reward_option_centers(shot):
+            return False
+        parent=self._episode
+        episode=flow.Episode(options,parent,depth=parent.depth+1 if parent else 0)
+        self._episode=episode
+        try:
+            if parent is None and self._purchase:
+                self._observe_purchase(cfg)
+                episode.early=self._purchase.initial if self._purchase else None
+            result=self._choose_reward(cfg,shot,region,*options)
+            if not episode.done and not self._stop_event.is_set():
+                self._report(episode.reason or "本次未执行奖励出售。")
+            if self.session and not self._stop_event.is_set() and not (episode.sold or episode.kept):
+                raise RewardSaleInterrupted('未能完成奖励出售，暂停以核对持有记录。')
+            if parent and cfg.reward_auto_sell and not episode.sold and not self._stop_event.is_set():
+                raise RewardSaleInterrupted("连续晋级：未确认后续奖励售出，已停止，保留原有干员。")
+            return result
+        except Exception as exc:
+            if episode.before is None and not self._stop_event.is_set():
+                try:
+                    episode.before=self._reward_layout(cfg).capture(self.backend)
+                except Exception:
+                    pass
+            self._report(str(exc))
+            raise
+        finally:
+            self._episode=parent
+            self._purchase=None
+
+    def _choose_reward(self, cfg: ClickerConfig, shot: np.ndarray,
                               region: tuple[int, int, int, int],
                               templates: Sequence[TemplateImage],
                               labels: Sequence[str] = (),
@@ -1258,12 +1872,17 @@ class Engine(threading.Thread):
                 f"晋升奖励：看到 {len(centers)} 个0费选项；"
                 f"先等 {delay_ms}ms 让画面停稳，再复核并按启用的模板选牌…"
             )
+            if cfg.reward_auto_sell and self._purchase and delay_ms>=220:
+                self._observe_purchase(cfg,.11)
+                delay_ms-=110
             if self._stop_event.wait(delay_ms / 1000.0):
                 return True
             shot = self.backend.grab(region)
             centers = find_reward_option_centers(shot)
             if not centers:
                 self._log("晋升奖励：复核时选项界面已经消失，不点击。")
+                if cfg.reward_auto_sell:
+                    raise RewardSaleInterrupted("晋升奖励：复核时界面消失，未确认领取，已停止。")
                 return True
             self._log(f"晋升奖励：复核仍有 {len(centers)} 个0费选项，开始看牌。")
         threshold = float(cfg.reward_match_threshold)
@@ -1311,8 +1930,12 @@ class Engine(threading.Thread):
             chosen_k = allowed[0]
             zero_x, zero_y = centers[chosen_k]
             # 0 费徽章在卡片右上角；三张卡等距并排，往左62、往下264就是对应卡面中部。
-            click_x = region[0] + zero_x - 62 + cfg.offset_x
-            click_y = region[1] + zero_y + 264 + cfg.offset_y
+            # 原版的偏移按 1440p 标定，直接用于 1080p 会点出客户区。
+            size = (self.backend.client_size(cfg.target_window)
+                    if cfg.target_window and cfg.reward_auto_sell else None)
+            scale = size[1] / 1440 if size else 1.
+            click_x = region[0] + zero_x - round(62 * scale) + cfg.offset_x
+            click_y = region[1] + zero_y + round(264 * scale) + cfg.offset_y
             if excluded_templates:
                 extra = (f"（未被排除的启用目标均未达 {threshold:.2f}）"
                          if templates else "（已跳过被排除的干员）")
@@ -1333,10 +1956,36 @@ class Engine(threading.Thread):
                 and not self.backend.is_foreground(cfg.target_window)):
             raise RuntimeError("晋升奖励：目标窗口已不在前台，没有发送点击。")
 
+        layout = before = None
+        if cfg.reward_auto_sell or (self.session and self.session.bound):
+            layout = self._reward_layout(cfg)
+            before = self._reward_baseline(cfg, layout)
+            if self.session and before is None and not self._stop_event.is_set():
+                raise RewardSaleInterrupted('无法建立连续晋升基准，已停止。')
+            if self._stop_event.is_set():
+                return True
+            if not self._reward_guard(cfg,layout):
+                return True
+            verify_options=self.backend.grab(region)
+            verify_centers=find_reward_option_centers(verify_options)
+            if (self.screen_geometry()[0] != region or len(verify_centers)!=len(centers)
+                    or any(math.dist(a,b)>10 for a,b in zip(centers,verify_centers))
+                    or flow.options_changed(shot,verify_options)):
+                raise RewardSaleInterrupted("晋升奖励：取样期间界面发生变化，已停止，未点击。")
+
         # 和普通商店选干员一样：第一次点击选中，第二次点击“确认购买”。奖励选项
         # 也是免费的，但仍要点两次。如果画面一直不消失，再重试一次；最后才报错。
         for attempt in range(2):
+            if layout and attempt:
+                retry_centers = find_reward_option_centers(self.backend.grab(region))
+                if (len(retry_centers) != len(centers)
+                        or any(math.dist(a, b) > 10 for a, b in zip(centers, retry_centers))):
+                    raise RewardSaleInterrupted("晋升奖励：重试前选项发生变化，已停止，未重试。")
+                if flow.options_changed(shot,self.backend.grab(region)):
+                    raise RewardSaleInterrupted("重试前奖励内容发生变化，已停止，未重复领取。")
             for click_i in range(2):
+                if layout and not self._reward_guard(cfg, layout):
+                    return True
                 if self._stop_event.is_set():
                     return True
                 self.backend.click(click_x, click_y)
@@ -1348,8 +1997,37 @@ class Engine(threading.Thread):
                 if self._stop_event.wait(0.10):
                     return True
                 after = self.backend.grab(region)
+                if layout and before is not None and find_reward_option_centers(after):
+                    # A second promotion may replace all three cards without
+                    # an intervening shop frame. Never blindly repeat the first click.
+                    if flow.options_changed(shot,after):
+                        if not self._reward_guard(cfg,layout):
+                            return True
+                        current=self._recognize_bench(layout)
+                        self._episode.after=current
+                        if flow.promoted(before,current):
+                            self._sell_reward(cfg,layout,before,region)
+                            if not (self._episode.sold or self._episode.kept) and not self._stop_event.is_set():
+                                raise RewardSaleInterrupted("连续晋级未确认，停止后续操作。")
+                            return True
                 if not find_reward_option_centers(after):
-                    self._log("晋升奖励：已选好，奖励界面消失，继续。")
+                    if layout:
+                        if self._stop_event.wait(.15) or not self._reward_guard(cfg, layout):
+                            return True
+                        if find_reward_option_centers(self.backend.grab(region)):
+                            continue
+                    self._log("晋升奖励：已选好，奖励界面消失。")
+                    if layout and before is None:
+                        if not self._stop_event.wait(.3) and self._reward_guard(cfg,layout):
+                            self._episode.after=self._recognize_bench(layout)
+                            self._report(self._episode.reason or "领奖前基准不可靠")
+                    if before is not None:
+                        try:
+                            self._sell_reward(cfg, layout, before, region)
+                        except RewardSaleInterrupted:
+                            raise
+                        except Exception as exc:
+                            raise RewardSaleInterrupted(f"奖励出售中断，已停止：{exc}") from exc
                     return True
             self._log(f"晋升奖励：点了两次后界面仍在，再试一次（第 {attempt + 1}/2 次）…")
         raise RuntimeError(
@@ -1420,8 +2098,25 @@ class Engine(threading.Thread):
 
         sx = bbox[0] + match.x
         sy = bbox[1] + match.y
+        if self.session:
+            local=self.session.selling
+            name=self.session.names[local]
+            if not self.session.bound:raise RuntimeError('出售核验需要绑定游戏窗口、前台限制和备战区。')
+            checked_layout=self._reward_layout(cfg)
+            chosen=checked_layout.sale_center(sx,sy)
+            chosen_slot=next(i for i in range(10) if checked_layout.target(i)==chosen)
+            if self.session.slots.get(chosen_slot)!=name or chosen_slot not in self.session.ordinary|self.session.elites:
+                raise RuntimeError('本体位置与持有记录不符，已取消投放金币和出售。')
+            if self.session.promotion and self.session.promotion!=(local,chosen_slot):
+                raise RuntimeError('检测到同名干员，精锐位置与合成记录不符。')
+            if not self.session.promotion and chosen_slot!=self.session.new_slot:
+                raise RuntimeError('同名干员不是本次新增格，未出售。')
         if use_coins:
-            if not self._use_equipment_coins(cfg, coin_templates, sx, sy, body):
+            promoted=bool(self.session and self.session.promotion==(local,chosen_slot)
+                          and chosen_slot in self.session.elites)
+            if not self._use_equipment_coins(cfg, coin_templates, sx, sy, body, promoted=promoted,
+                                             economy=bool(self.session and
+                                                          self.session.roles[local]==fund_cycle.ECON)):
                 return False
             # 用完金币后重新在备战区找一次本体，确认位置后再点它按 X。
             # 干员待机动画会让个别帧的 SIFT 内点临时少于阈值，因此像初次定位一样重试几次。
@@ -1439,110 +2134,113 @@ class Engine(threading.Thread):
                 )
             sx = bbox[0] + match.x
             sy = bbox[1] + match.y
-        # SIFT 中心在脸/上半身，而备战区上方的装备槽会拦截点击（点到金币会变成“销毁装备”）。
-        # 点击选中和拖拽都从本体中心向下一点的腿脚位置开始，避开装备槽。
-        select_x = sx
-        select_y = sy + int(cfg.sell_select_offset_y)
+        layout = None
+        if cfg.target_window.strip():
+            origin = self.backend.client_origin(cfg.target_window)
+            size = self.backend.client_size(cfg.target_window)
+            if not size or not origin:
+                raise RuntimeError("无法确认备战格位，已取消出售。")
+            layout = bench.Layout(origin, size, tuple(map(tuple, cfg.reward_boxes)))
+            select_x, select_y = layout.sale_center(sx, sy)
+        else:
+            x,y,w,h = cfg.bench_region_tuple()
+            if not (x<=sx<x+w and y<=sy<y+h):
+                raise RuntimeError("本体位于备战区外，已取消出售。")
+            select_x = round(x+(((sx-x)*10//w)+.5)*w/10)
+            select_y = round(y+h*.5)
+        # Migrate the former 80px leg offset. Only small fine-tuning is safe.
+        if abs(cfg.sell_select_offset_y) <= 12:
+            select_y += int(cfg.sell_select_offset_y)
+        if self._stop_event.is_set():
+            return False
         self._log(
-            f"买后立即卖：备战区找到本体（内点 {match.inliers}，候选 {match.matches}）"
-            f" → 点击选中 ({select_x}, {select_y})"
-            f"（向下偏 {cfg.sell_select_offset_y}px，避开装备槽）"
+            f"出售：本体特征点 ({sx}, {sy})，内点 {match.inliers}/{match.matches}"
+            f" → 点击干员中心 ({select_x}, {select_y})"
         )
         require_foreground()
+        baseline = layout.capture(self.backend) if layout else None
+        require_foreground()
+        if self._stop_event.is_set():
+            return False
+        if self.session and abs(chosen[0]-select_x)>1:raise RuntimeError('用币后格位改变，停止出售。')
         self.backend.click(select_x, select_y)
 
         # 点击选中后先等界面稳定。以前只等 300ms，面板动画还没好就按 X/拖拽会无效。
         if self._stop_event.wait(max(cfg.sell_after_select_ms, 1000) / 1000.0):
             return False
 
+        require_foreground()
+        if layout and any(coin_feedback.clicked(self.backend.grab((*layout.origin,*layout.size)))):
+            raise RuntimeError("当前选中的是装备，未发送出售键或拖卖。")
+        if layout and not bench.selection_changed(baseline,layout.capture(self.backend)):
+            raise RuntimeError("点击后没有确认选中反馈，未执行出售。")
+
         # 用完金币的干员：点击选中后它会被详情面板顶到另一个位置（录屏实测 x 约 1612→1166）。
         # 必须在选中后的新画面里再找一次本体，然后从新位置拖到右下角出售。
         # 这个拖拽方式是可选的（coin_sell_use_drag），默认走下面的按 X。
-        if use_coins and cfg.coin_sell_use_drag:
-            after = BodyMatch()
-            for drag_try in range(2):
-                moved = BodyMatch()
-                moved_bbox = (0, 0, 0, 0)
-                for _ in range(7):
-                    moved, moved_bbox = find()
-                    if moved.inliers >= cfg.sell_min_inliers:
-                        break
-                    if self._stop_event.wait(0.08):
-                        return False
-                if moved.inliers < cfg.sell_min_inliers:
-                    raise RuntimeError(
-                        "买后立即卖：点击选中后重新定位不到刚选中的干员（已重试 7 次）。"
-                    )
-                drag_x = moved_bbox[0] + moved.x
-                # 金币已经用完，不会再有装备槽遮挡；直接按住重新找到的本体中心。
-                drag_y = moved_bbox[1] + moved.y
-                target_x, target_y = self._sell_drag_target(cfg)
-                if drag_try == 0:
-                    self._log(
-                        f"买后立即卖：选中后干员移位，重新定位到 ({drag_x}, {drag_y})"
-                        f"（内点 {moved.inliers}）→ 拖到右下角出售区 ({target_x}, {target_y})…"
-                    )
-                else:
-                    self._log(
-                        f"买后立即卖：重新定位到 ({drag_x}, {drag_y})"
-                        f"（内点 {moved.inliers}）→ 再拖到右下角出售区 ({target_x}, {target_y})…"
-                    )
-                self.backend.drag(
-                    drag_x, drag_y, target_x, target_y,
-                    hold_ms=cfg.coin_drag_hold_ms, steps=cfg.coin_drag_steps,
-                    step_ms=cfg.coin_drag_step_ms,
-                )
-                if self._stop_event.wait(
-                        max(cfg.sell_after_key_ms, cfg.coin_after_drag_ms, 350) / 1000.0):
-                    return False
-                after, _ = find()
-                if after.inliers < cfg.sell_min_inliers:
-                    # 松手后画面放大可能还没切回来；先多等几拍，别把“缩放中找不到”误判成已售出。
-                    for _ in range(6):
-                        if self._stop_event.wait(0.12):
-                            return False
-                        after, _ = find()
-                        if after.inliers >= cfg.sell_min_inliers:
-                            break
-                if after.inliers < cfg.sell_min_inliers:
-                    self._log("买后立即卖：干员已拖到右下角出售，确认售出，恢复刷新。")
-                    return True
-                if drag_try == 0:
-                    self._log(
-                        f"买后立即卖：拖到右下角后仍看到本体（内点 {after.inliers}），"
-                        "重新定位后再拖一次…"
-                    )
-                    if self._stop_event.wait(0.15):
-                        return False
-            raise RuntimeError(
-                f"买后立即卖：两次把干员拖到右下角后仍看到本体（内点 {after.inliers}）。"
-            )
-
-        # 不用金币的干员（默认）；以及用完金币后选择“按 X”的模板。
-        # 点击后至少等 1000ms 再按 X，直接按 X，不再拖右下角。
+        if self.session:self.session.verify(layout,name)
+        drag_sale = use_coins and cfg.coin_sell_use_drag
         key = str(cfg.sell_key or "").strip().upper()
-        sold = False
-        after = BodyMatch()
-        for key_try in range(2):
+        if drag_sale:
+            if not layout:
+                raise RuntimeError("需要目标窗口才能在选中后定位拖卖起点。")
+            # The zoomed sprite can move below the original bench rectangle.
+            left,top=layout.point(155,498)
+            right,bottom=layout.point(1730,945)
+            box=(left,top,right-left,bottom-top)
+            for _ in range(7):
+                require_foreground()
+                if self._stop_event.is_set():
+                    return False
+                moved=find_body_match(self.backend.grab(box),body,cfg.sell_min_inliers)
+                if moved.inliers>=cfg.sell_min_inliers:
+                    break
+                if self._stop_event.wait(.08):
+                    return False
+            else:
+                raise RuntimeError("选中后未重新找到本体，已取消拖卖。")
+            dx,dy=moved.center or (moved.x,moved.y)
+            drag_x,drag_y=left+dx,top+dy
+            target_x,target_y=self._sell_drag_target(cfg)
+            require_foreground()
+            if self._stop_event.is_set():
+                return False
+            self._log(f"选中后重新定位干员中心 ({drag_x}, {drag_y})，拖到出售区。")
+            if self.session:self.session.verify(layout,name)
+            self.backend.drag(drag_x,drag_y,target_x,target_y,hold_ms=cfg.coin_drag_hold_ms,
+                              steps=cfg.coin_drag_steps,step_ms=cfg.coin_drag_step_ms)
+            delay=max(cfg.sell_after_key_ms,cfg.coin_after_drag_ms,350)
+        else:
+            if self._stop_event.is_set():
+                return False
             require_foreground()
             self.backend.key_tap(ord(key))
-            if key_try == 0:
-                self._log(f"买后立即卖：已按 {key}，检查是否售出…")
+            self._log(f"买后立即卖：已按 {key}，检查是否售出…")
+            delay=cfg.sell_after_key_ms
+        if self._stop_event.wait(delay/1000):
+            return False
+        self._clear_sale_cursor(cfg,layout)
+        stable = 0
+        for _ in range(10):
+            if self._stop_event.wait(.12):
+                return False
+            require_foreground()
+            if layout:
+                current = layout.capture(self.backend)
+                index = min(range(10),key=lambda i:abs(layout.target(i)[0]-select_x))
+                gone = (index in current.empty and baseline.occupied-{index} <= current.occupied
+                        and np.std(current.gray)>12)
             else:
-                self._log(f"买后立即卖：还没卖出去，再按一次 {key} 检查…")
-            if self._stop_event.wait(cfg.sell_after_key_ms / 1000.0):
-                return False
-            after, _ = find()
-            if after.inliers < cfg.sell_min_inliers:
-                sold = True
+                after,_ = find()
+                gone = after.inliers < cfg.sell_min_inliers
+            stable = stable+1 if gone else 0
+            if stable >= 2:
                 break
-            if self._stop_event.wait(0.2):
-                return False
-        if not sold:
-            raise RuntimeError(
-                f"买后立即卖：点击选中并按 {key} 后仍看到这张干员"
-                f"（内点 {after.inliers}），可能没卖成功，或备战区还有一张同名干员。"
-            )
+        else:
+            raise RuntimeError("未确认原格变空，已停止，不重复出售。")
+        if self.session:
+            self.session.sold(index,current)
+            self.session.promotion=None
         self._log("买后立即卖：已确认售出，恢复刷新。")
         return True
 
@@ -1551,10 +2249,33 @@ class Engine(threading.Thread):
         cfg = self.config
         clock = time.perf_counter
         started = clock()
+        refresh_intervals=[]
         self._set(running=True, started_at=started, elapsed=0.0,
                   hits=0, score=0.0, funds=None, stop_reason="", last_error="")
         try:
             cfg.validate()
+            if cfg.relative_to_window and cfg.calibration_size:
+                self.backend = viewport.for_window(self.backend, cfg.target_window, cfg.calibration_size)
+                width,height = self.backend.actual
+                self._log(f"分辨率适配：客户区 {width}×{height}，标定 {cfg.calibration_size[0]}×{cfg.calibration_size[1]}。")
+            if cfg.reward_auto_sell or cfg.fund_cycle or (cfg.relative_to_window and cfg.bench_region_tuple()):
+                self._log("正在载入本地正面识别库…")
+                self.front_library = front_library.load()
+                if self.front_library:
+                    self._log(f"正面识别库已就绪：{len(set(self.front_library.names))} 个干员条目，"
+                              f"{len(self.front_library)} 套外观，每套 {len(self.front_library.views)} 个姿态。")
+                    if self.front_library.gameplay:
+                        live=self.front_library.gameplay
+                        self._log(f"已载入 {live.models} 套实战外观，{live.sample_count} 张录像样本。")
+                else:
+                    self._log("未找到正面识别库，将只使用备战区差异复核。")
+            if cfg.reward_auto_sell and cfg.relative_to_window:
+                size = self.backend.client_size(cfg.target_window)
+                if size and (not 0 <= cfg.click_x < size[0] or not 0 <= cfg.click_y < size[1]
+                             or cfg.region_left + cfg.region_width > size[0]
+                             or cfg.region_top + cfg.region_height > size[1]):
+                    raise ValueError(f"标定坐标超出 {size[0]}×{size[1]} 游戏窗口。"
+                                     "请恢复标定时的分辨率，或重新标定区域与刷新点。")
             enabled_indices = cfg.enabled_template_indices()
             if not enabled_indices:
                 raise ValueError("「干员图像识别」和「装备图像识别」里还没有启用的模板，请至少启用一张。")
@@ -1576,7 +2297,11 @@ class Engine(threading.Thread):
                 local_i for local_i, original_i in enumerate(enabled_indices)
                 if cfg.template_kind_at(original_i) == "equipment"
             ]
-            operator_templates = [templates[local_i] for local_i in operator_local_indices]
+            original_templates = templates
+            operator_templates = [original_templates[i] for i in operator_local_indices]
+            templates = [purchase_template(t, fund_cycle.role(cfg, enabled_indices[i]) == fund_cycle.ECON)
+                         if i in operator_local_indices else t
+                         for i, t in enumerate(original_templates)]
             operator_labels = [template_labels[local_i] for local_i in operator_local_indices]
             # 「领奖时排除干员」是独立于买牌模板的另一组图；只在自动处理晋升奖励时使用。
             reward_exclude_templates: list[TemplateImage] = []
@@ -1598,7 +2323,7 @@ class Engine(threading.Thread):
             ]
             need_money = any(v > 0 for v in money_min_funds)
             money_digit_templates: Optional[np.ndarray] = None
-            if need_money:
+            if need_money or cfg.fund_cycle or cfg.strategy.get("reserve") or (cfg.money_region_tuple() and len(cfg.money_templates)>=10):
                 try:
                     money_digit_templates = load_money_digit_templates(cfg.money_templates)
                 except Exception as exc:
@@ -1637,13 +2362,10 @@ class Engine(threading.Thread):
                 if elite_flag:
                     elite_sell_bodies[local_index] = body_tpl
 
-            auto_use_coins: set[int] = set()
+            coin_indices=set(cfg.use_coins_template_indices())
+            auto_use_coins={local for local,original in enumerate(enabled_indices)
+                            if original in coin_indices}
             coin_templates: list[TemplateImage] = []
-            for local_index, original_index in enumerate(enabled_indices):
-                if (cfg.template_kind_at(original_index) == "operator"
-                        and original_index < len(cfg.template_use_coins)
-                        and cfg.template_use_coins[original_index]):
-                    auto_use_coins.add(local_index)
             if auto_use_coins:
                 if not cfg.coin_templates:
                     raise ValueError("已开启「买后自动用金币」，但没有可用的金币模板。")
@@ -1667,6 +2389,8 @@ class Engine(threading.Thread):
                     cfg.click_interval_ms, cfg.detect_interval_ms, cfg.threshold, template_desc
                 )
             )
+            if cfg.reward_auto_sell:
+                self._log("奖励出售已开启：先出售唯一新增的奖励干员，再按模板设置处理精锐。")
             if reward_exclude_templates:
                 self._log(
                     "领奖排除干员已启用：" + "、".join(reward_exclude_labels)
@@ -1684,6 +2408,10 @@ class Engine(threading.Thread):
                     f"精锐后再卖已开启：{elite_names}（买下先留着，累计3张合成精锐；"
                     "领完精锐奖励后在备战区卖掉这张精锐）"
                 )
+            if cfg.fund_cycle:
+                self._log("叠层组跳过装备格检查和金币投放。")
+                if auto_use_coins:
+                    self._log("经济组购入后核对装备格，转叠层前集中处理一次余币。")
             if auto_use_coins:
                 self._log(f"买后自动用金币已开启：{len(auto_use_coins)} 张模板，金币模板 {len(coin_templates)} 张")
             # 低分辨率提醒：不阻止运行，但明确告诉用户为什么可能漏识/误识。
@@ -1707,6 +2435,19 @@ class Engine(threading.Thread):
                     for i in range(len(templates)) if money_min_funds[i] > 0
                 )
                 self._log(f"最低资金条件已开启：{conditions}（读不到资金时只买没有资金条件的模板）")
+            cycle = (fund_cycle.Cycle(self,cfg,enabled_indices,templates,template_labels,money_digit_templates,
+                                      {**auto_sell_bodies,**elite_sell_bodies},coin_templates) if cfg.fund_cycle else None)
+            if (cfg.fund_cycle or cfg.reward_auto_sell or elite_sell_bodies or auto_sell_bodies):
+                import sale_identity
+                self._log(f"出售前核验已就绪，已加载 {sale_identity.preload()} 个姓名。")
+            self.session=session=run_session.Session(self,cfg,enabled_indices,operator_local_indices,
+                                                      template_labels,{**auto_sell_bodies,**elite_sell_bodies})
+            def active_operators():
+                selected=[j for j in operator_local_indices if not cycle or cycle.roles[j]==(cycle.mode or fund_cycle.STACK)]
+                selected=session.filter(selected) if session.progress.values else selected
+                return [original_templates[j] for j in selected],[template_labels[j] for j in selected]
+            refresh_deadline=0.
+            last_refresh=None
             next_click = clock()
             next_detect = clock()
             # single_trigger 的“已触发”记录： (模板索引, 匹配中心 x, 匹配中心 y)。
@@ -1720,6 +2461,8 @@ class Engine(threading.Thread):
             last_bought_local: Optional[int] = None
 
             while not self._stop_event.is_set():
+                can_refresh=False
+                next_click=max(next_click,refresh_deadline)
                 now = clock()
                 self._set(elapsed=now - started)
 
@@ -1736,10 +2479,12 @@ class Engine(threading.Thread):
                     if not active:
                         if not was_gated:
                             self._log(f"等待「{cfg.target_window}」处于前台…")
+                            session.action='等待游戏回到前台'
                             was_gated = True
                         self._stop_event.wait(0.03)
                         continue
                     if was_gated:
+                        session.stats["恢复"]+=1
                         self._log("目标窗口已在前台，继续。")
                         was_gated = False
 
@@ -1748,16 +2493,20 @@ class Engine(threading.Thread):
                 #    “识别间隔”之间就被下一次刷新盖掉，看起来就是“刷太快没识别出来”。
                 if now >= next_detect or clock() >= next_click:
                     region, base_click, _origin = self.screen_geometry()
-                    shot = self.backend.grab(region)
+                    layout=self._reward_layout(cfg) if session.bound else None
+                    frame=viewport.Frame(self.backend,layout) if layout else None
+                    frame_time = max(0., clock()-now) if frame else 0.
+                    shot = frame.grab(region) if frame else self.backend.grab(region)
+                    operator_templates,operator_labels=active_operators()
                     if cfg.reward_enabled:
                         try:
                             reward_handled = self._handle_reward_screen(
                                 cfg, shot, region, operator_templates, operator_labels,
                                 reward_exclude_templates, reward_exclude_labels)
-                        except RewardOptionsExcluded:
+                        except (RewardOptionsExcluded, RewardSaleInterrupted):
                             raise
                         except Exception as exc:  # noqa: BLE001 - 单次奖励处理失败
-                            if cfg.stop_on_error:
+                            if cfg.stop_on_error or cycle or session.bound:
                                 raise
                             self._log(f"晋升奖励处理出错，已跳过并继续刷新：{exc}")
                             self._stop_event.wait(0.4)
@@ -1766,12 +2515,14 @@ class Engine(threading.Thread):
                             next_click = now3
                             continue
                         if reward_handled:
+                            self._purchase=None
                             # F9 may arrive in the middle of reward confirmation. _handle_reward_screen
                             # returns True on interruption so callers know it saw the screen, but that is
                             # NOT proof the choice was completed. Never claim reward / start selling after stop.
                             if self._stop_event.is_set():
                                 break
-                            elite_idx = last_bought_local
+                            elite_idx = session.promotion[0] if session.promotion else None
+                            session.selling=elite_idx
                             last_bought_local = None
                             if elite_idx is not None and elite_idx in elite_sell_bodies:
                                 self._log(
@@ -1788,10 +2539,10 @@ class Engine(threading.Thread):
                                         reward_exclude_templates=reward_exclude_templates,
                                         reward_exclude_labels=reward_exclude_labels,
                                     )
-                                except RewardOptionsExcluded:
+                                except (RewardOptionsExcluded, RewardSaleInterrupted):
                                     raise
                                 except Exception as exc:  # noqa: BLE001 - 单次买后处理失败
-                                    if cfg.stop_on_error:
+                                    if cfg.stop_on_error or cycle or session.bound:
                                         raise
                                     self._log(
                                         "本次精锐后再卖处理出错，已跳过并继续刷新"
@@ -1805,50 +2556,57 @@ class Engine(threading.Thread):
                             next_detect = now3
                             next_click = now3
                             continue
-                    result = best_match(shot, templates)
-                    if need_money and result.score >= cfg.threshold:
-                        # 有目标才读资金（小区域截图）；按「启用模板中当前买得起
-                        # 的最高分」重新选，资金不够的高分牌直接跳过。
-                        top_result = result
-                        money_read = self._read_money(cfg, money_digit_templates)
-                        funds_now = money_read[0] if money_read is not None else None
-                        self._set(funds=funds_now)
-                        eligible_indices = [
-                            i for i, need in enumerate(money_min_funds)
-                            if need == 0 or (funds_now is not None and funds_now >= need)
-                        ]
-                        if eligible_indices:
-                            sub = best_match(shot, [templates[i] for i in eligible_indices])
-                            if sub.template_index >= 0 and sub.score >= cfg.threshold:
-                                sub.template_index = eligible_indices[sub.template_index]
-                                result = sub
-                            else:
-                                result = MatchResult()
-                        else:
-                            result = MatchResult()
-                        top_i = top_result.template_index
-                        top_label = (template_labels[top_i]
-                                     if 0 <= top_i < len(template_labels) else "?")
-                        top_need = (money_min_funds[top_i]
-                                    if 0 <= top_i < len(money_min_funds) else 0)
-                        if result.score >= cfg.threshold:
-                            last_money_skip_msg = ""
-                            if result.template_index != top_i:
-                                chosen_label = template_labels[result.template_index]
-                                self._log(
-                                    f"资金条件：当前资金 {funds_now}，跳过资金不足的"
-                                    f"「{top_label}」（需要 ≥{top_need}）→ 改选「{chosen_label}」"
-                                )
-                        else:
-                            if funds_now is None:
-                                msg = (f"资金条件：读不到资金数字，先不买「{top_label}」"
-                                       f"（需要资金 ≥{top_need}）。请检查「资金数字区域」标定。")
-                            else:
-                                msg = (f"资金条件：当前资金 {funds_now} <「{top_label}」"
-                                       f"所需的 ≥{top_need}，这次不点它。")
-                            if msg != last_money_skip_msg:
-                                self._log(msg)
-                                last_money_skip_msg = msg
+                    if session.recovery and not session.recovery.ready(self,cfg,layout,shot,region,frame):
+                        # Never shorten the click deadline while waiting for new cards.
+                        self._stop_event.wait(session.recovery.sample_delay(frame_time))
+                        next_detect=clock()
+                        continue
+                    if session.pending is not None:
+                        raise RuntimeError('购买后未找到晋升选项，停止以免误卖。')
+                    if session.scan(layout):
+                        next_detect=next_click=clock()
+                        continue
+                    session.reconcile(layout,frame)
+                    counts=session.count()
+                    full=session.row is not None and not session.row.empty
+                    allowed=list(range(len(templates)))
+                    current_funds=None
+                    last_chance=False
+                    if cycle:
+                        current_funds=cycle.read(frame)
+                        old_mode=cycle.mode
+                        if (session.opt.get('last_chance') and old_mode and not session.last_attempt
+                                and current_funds is not None and cycle.desired(current_funds)!=old_mode):
+                            last_chance=True
+                            session.last_attempt=True
+                        elif not cycle.update(current_funds):
+                            if cycle.mode!=old_mode:
+                                blocked_match=last_bought_local=self._purchase=None
+                            self._stop_event.wait(.09)
+                            next_detect=next_click=clock()
+                            continue
+                        allowed=cycle.allowed()
+                    elif money_digit_templates is not None:
+                        reading=self._read_money(cfg,money_digit_templates,frame)
+                        current_funds=reading[0] if reading else None
+                        self._set(funds=current_funds)
+                        if current_funds is None and (need_money or session.reserve):
+                            session.bad_money+=1
+                            if session.bad_money>=20:raise RuntimeError('无法确认资金，已停止购买和刷新。')
+                            self._stop_event.wait(.09)
+                            next_detect=next_click=clock()
+                            continue
+                        session.bad_money=0
+                    allowed=session.filter(allowed)
+                    eligible=[i for i in allowed if money_min_funds[i]==0 or
+                              (current_funds is not None and current_funds>=money_min_funds[i])]
+                    if last_chance:
+                        eligible=[i for i in eligible if counts.get(i)==2]
+                    result,cost=session.choose(shot,templates,eligible,counts,full,current_funds,last_chance)
+                    if last_chance and result.score<cfg.threshold:
+                        next_detect=next_click=clock()
+                        continue
+                    can_refresh=not last_chance
                     self._set(score=clamp_score(result.score))
 
                     if cfg.single_trigger and blocked_match is not None:
@@ -1863,7 +2621,7 @@ class Engine(threading.Thread):
 
                     ready = result.score >= cfg.threshold and (not cfg.single_trigger or blocked_match is None)
 
-                    if ready and cfg.verify_click:
+                    if ready and (session.bound or cycle or cfg.verify_click or templates[result.template_index].stack_name):
                         # 防刷新竞态：刚看到模板时先暂停连点（不用再点刷新），
                         # 等一小会儿后重新截图。只要还是同一张模板就算数：
                         # 1) 22:08 的 9.47s，落位动画让中心从 (448,319) 移到 (448,295)，
@@ -1880,11 +2638,16 @@ class Engine(threading.Thread):
                         # 只复核最初选中的那一张。不能拿「所有模板的最高分」来比：
                         # 若最高分那张因资金不够被跳过、改选了分数稍低的买得起
                         # 的牌，这里会再次看到那张买不起的牌而误判「不是同一张」。
-                        check = match_one(self.backend.grab(region),
-                                          templates[result.template_index])
+                        verify_shot=self.backend.grab(region)
+                        check = match_purchase(verify_shot, templates[result.template_index])
                         check.template_index = result.template_index
                         self._set(score=clamp_score(check.score))
                         still_same = verify_same_match(result, check, cfg.threshold)
+                        if session.bound or templates[result.template_index].stack_name:
+                            still_same = (still_same and check.score>=cfg.threshold
+                                          and abs(check.center[0]-result.center[0]) < region[2]/12)
+                        if session.reserve or last_chance:
+                            still_same=still_same and cost is not None and shop_prices.price(verify_shot,check.center[0])==cost
                         if not still_same:
                             # 画面在点击前变了（刷新出了下一家商店）：不点击，重新识别。
                             now3 = clock()
@@ -1931,7 +2694,20 @@ class Engine(threading.Thread):
                             )
                         result = check
 
+                    if ready and (cycle or session.reserve):
+                        verified=cycle.read() if cycle else (self._read_money(cfg,money_digit_templates) or (None,))[0]
+                        if (verified is None or (cycle and not last_chance and cycle.desired(verified)!=cycle.mode)
+                                or (last_chance and (verified!=current_funds or cycle.desired(verified)==cycle.mode))
+                                or (session.reserve and (cost is None or verified-cost<session.reserve))
+                                or result.template_index not in allowed
+                                or verified<money_min_funds[result.template_index]
+                                or not self.backend.is_foreground(cfg.target_window)):
+                            self._stop_event.wait(.08)
+                            next_click=next_detect=clock()
+                            continue
+                    if ready and layout and not self._reward_guard(cfg,layout):break
                     if ready:
+                        last_refresh=None
                         self._set(hits=self.state.hits + 1)
                         hit_no = self.state.hits
                         tx = region[0] + result.center[0] + cfg.offset_x
@@ -1942,25 +2718,46 @@ class Engine(threading.Thread):
                             f"命中 #{hit_no}：匹配 {result.score:.3f}（{Path(templates[result.template_index].path).name}）"
                             f" → 点击 ({tx}, {ty}){suffix}"
                         )
+                        self._purchase = None
+                        if result.template_index in operator_local_indices:
+                            if layout:
+                                session.reconcile(layout)
+                            self._remember_purchase(cfg)
+                            session.prepare_purchase(result.template_index,self._purchase)
+                        if layout and not self._reward_guard(cfg,layout):break
+                        session.action=f'购买 {session.names[result.template_index]} ({tx}, {ty})'
                         action_start = clock()
                         # 卫戍协议买干员：第一次点卡片是“选中”，再点一次“确认购买”。
                         # 两次点击之间沿用「连点间隔」；只点一次只会选中、不会买下。
                         for click_i in range(clicks):
                             if self._stop_event.is_set():
                                 break
+                            if self._purchase and not self._reward_guard(cfg,self._purchase.layout):
+                                break
+                            if layout and not self._reward_guard(cfg,layout):break
                             self.backend.click(tx, ty)
                             if click_i + 1 < clicks:
                                 if self._stop_event.wait(max(0.01, cfg.click_interval_ms / 1000.0)):
                                     break
                         if self._stop_event.is_set():
                             break
+                        self._fund_guard.purchase(cost)
+                        session.planner.clicked(result,full,shot)
+                        if self._purchase:
+                            self._observe_purchase(cfg,.045)
+                            self._observe_purchase(cfg,.085)
                         if cfg.single_trigger:
                             blocked_match = (result.template_index, result.center[0], result.center[1])
 
                         # 精锐后再卖：先不卖。等之后出现精锐奖励（三张合成）并领取完，
                         # 顶部的晋升奖励分支会用这里的最近购买记录找到该精锐并卖掉。
                         last_bought_local = result.template_index
+                        session.selling=result.template_index
+                        session.buy(result.template_index,layout,region)
+                        if self._stop_event.is_set():break
                         if result.template_index in elite_sell_bodies:
+                            if cycle and not cycle.after_purchase(layout,result.template_index):
+                                break
                             self._log(
                                 f"精锐后再卖：「{template_labels[result.template_index]}」已买下，先留着；"
                                 "出现精锐奖励并领完后再卖。"
@@ -1978,10 +2775,10 @@ class Engine(threading.Thread):
                                     reward_exclude_templates=reward_exclude_templates,
                                     reward_exclude_labels=reward_exclude_labels,
                                 )
-                            except RewardOptionsExcluded:
+                            except (RewardOptionsExcluded, RewardSaleInterrupted):
                                 raise
                             except Exception as exc:  # noqa: BLE001 - 单次买后处理失败
-                                if cfg.stop_on_error:
+                                if cfg.stop_on_error or cycle or session.bound:
                                     raise
                                 self._log(
                                     "本次买后处理出错，已跳过并继续刷新"
@@ -2007,10 +2804,53 @@ class Engine(threading.Thread):
                     next_detect = now + cfg.detect_interval_ms / 1000.0
 
                 # 5) 常规连点
-                if clock() >= next_click:
+                # When a stable row is ready just before the deadline, keep the
+                # final fresh shop check, without running a third inventory scan.
+                if can_refresh and session.recovery and 0 < next_click-clock() <= .035:
+                    if self._stop_event.wait(max(0.,next_click-clock())):
+                        break
+                if can_refresh and clock() >= next_click:
+                    session.planner.check_refresh(eligible,counts,full)
+                    if session.limit and session.refreshes>=session.limit:
+                        self.request_stop('达到连续刷新上限');break
+                    if session.reserve:
+                        reread=self._read_money(cfg,money_digit_templates)
+                        if not reread or reread[0]!=current_funds:
+                            next_detect=next_click=clock()
+                            self._stop_event.wait(.08)
+                            continue
+                    if session.reserve and (current_funds is None or current_funds<=session.reserve):
+                        self.request_stop('已到资金保留下限');break
+                    if layout and not self._reward_guard(cfg,layout):break
                     region, base_click, _origin = self.screen_geometry()
+                    if self._stop_event.is_set() or (cfg.foreground_only and not self.backend.is_foreground(cfg.target_window)):
+                        continue
+                    if session.recovery:
+                        # A target appearing during a slow OCR/bench check vetoes refresh.
+                        latest=viewport.shop_grab(self.backend,region)
+                        if (not session.recovery.still_current(latest)
+                                or find_reward_option_centers(latest)
+                                or (result.score<cfg.threshold and
+                                    session.choose(latest,templates,eligible,counts,full,current_funds)[0].score>=cfg.threshold)):
+                            next_detect=clock()
+                            continue
+                        if not self._reward_guard(cfg,layout):break
+                    session.action=f'刷新 {base_click}'
+                    clicked_at=clock()
                     self.backend.click(base_click[0], base_click[1])
-                    next_click = clock() + cfg.click_interval_ms / 1000.0
+                    if last_refresh is not None:
+                        refresh_intervals.append(1000*(clicked_at-last_refresh))
+                    last_refresh=clicked_at
+                    blocked_match=None
+                    self._fund_guard.refresh()
+                    session.stats['刷新']+=1
+                    session.refreshes+=1
+                    if session.recovery:session.recovery.refreshed()
+                    refresh_deadline=next_click=clicked_at + cfg.click_interval_ms / 1000.0
+                    if session.recovery:
+                        # Start expensive captures earlier, leaving room for a second frame.
+                        next_detect=session.recovery.first_sample(
+                            clicked_at,next_click,cfg.detect_interval_ms/1000.,frame_time)
 
                 # 6) 睡到下一个日程点（但保持对停止信号的敏感）
                 now = clock()
@@ -2018,8 +2858,15 @@ class Engine(threading.Thread):
                 if timeout > 0.0005:
                     self._stop_event.wait(timeout)
 
+        except InterruptedError as exc:
+            if not self._stop_event.is_set():
+                self._set(last_error=str(exc))
+                self._log(f"已停止：{exc}")
         except Exception as exc:  # noqa: BLE001 - 工作线程必须把错误交回界面
             self._set(last_error=str(exc))
+            if self.session:
+                if '资金' in str(exc):self.session.stats['资金异常']+=1
+                self.session.log_error(str(exc))
             self._log(f"出错，已停止：{exc}")
         finally:
             elapsed = clock() - started
@@ -2030,6 +2877,10 @@ class Engine(threading.Thread):
             else:
                 reason = "已停止"
             self._set(running=False, elapsed=elapsed, stop_reason=reason)
+            if refresh_intervals:
+                p50,p95=np.percentile(refresh_intervals,[50,95])
+                self._log(f"连续刷新间隔 {len(refresh_intervals)} 次，中位 {p50:.0f} ms，"
+                          f"95% 不超过 {p95:.0f} ms，设置下限 {cfg.click_interval_ms} ms（不跨购买）。")
             self._log(f"已停止（运行 {elapsed:.1f} 秒，命中 {self.state.hits} 次）")
             if self._finished_callback:
                 try:

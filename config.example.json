@@ -28,8 +28,9 @@
   "bench_region_width": null,
   "bench_region_height": null,
   "sell_key": "X",
+  "coin_click_verify": true,
   "coin_sell_use_drag": false,
-  "sell_select_offset_y": 80,
+  "sell_select_offset_y": 0,
   "sell_min_inliers": 8,
   "sell_after_buy_ms": 500,
   "sell_after_select_ms": 1000,
@@ -47,6 +48,11 @@
   "coin_zoom_scale": 1.195,
   "coin_drop_offset_y": 90,
   "reward_enabled": true,
+  "reward_auto_sell": false,
+  "calibration_size": [],
+  "reward_boxes": [],
+  "refresh_box_size": [],
+  "follow_money_digits": false,
   "reward_match_threshold": 0.82,
   "reward_confirm_delay_ms": 800,
   "template_min_funds": [],
@@ -63,5 +69,19 @@
   "hotkey_stop": "F9",
   "foreground_only": true,
   "corner_stop": true,
-  "single_trigger": true
+  "single_trigger": true,
+  "fund_cycle": false,
+  "fund_low": 20,
+  "fund_high": 90,
+  "template_roles": [],
+  "strategy": {
+    "targets": {},
+    "reserve": 0,
+    "limit": 0,
+    "priority": "",
+    "last_chance": false,
+    "initial": false,
+    "recovery": true,
+    "samples": true
+  }
 }

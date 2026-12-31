@@ -1,0 +1,23 @@
+卫戍自动倒转助手 v2.11.0 — 第三方组件说明
+========================================================
+
+本程序使用 Python 及其开源生态打包为 Windows 单文件程序。
+随程序/安装包分发的第三方组件包括（不限于）：
+
+- Python (CPython) — Python Software Foundation License
+  https://docs.python.org/3/license.html
+- Tcl/Tk — Tcl/Tk License
+  https://www.tcl.tk/software/tcltk/license.html
+- PyInstaller (bootloader) — GPLv2 with the PyInstaller exception（用于生成单文件可执行程序）
+  https://pyinstaller.org/en/stable/license.html
+- Pillow — HPND / MIT-CMU License
+  https://python-pillow.org/
+- NumPy — BSD-3-Clause License
+  https://numpy.org/
+- OpenCV (opencv-python-headless) — Apache-2.0 License
+  https://opencv.org/license/
+
+请以各项目当前发布的授权文本为准。上述第三方组件并非本项目原创，
+本项目仅按其各自许可条件随成品程序分发。
+
+本项目的原创源码使用 MIT License，详见随包 LICENSE 文件。
