@@ -1,4 +1,4 @@
-# 卫戍自动倒转助手 v2.12.0 源码
+# 卫戍自动倒转助手 v2.12.1 源码
 
 仅修复缺陷时沿用当前版本号。新增功能时才递增版本号，按 Vx.x 命名，不加中文版本后缀。
 
@@ -15,6 +15,10 @@ python -m PyInstaller --noconfirm .\folder.spec
 ```
 
 也可运行 python auto_clicker.py。源码包不含个人 config.json，需自行设置或复制成品包的 config.json 与 templates。启动成品前请关闭旧版。
+
+## v2.12.1 主页设置迁移
+
+主页和启动引导在 workspace_ui.py 中共同调用 profiles.export_settings 和 profiles.import_settings。设置包沿用 weishu-profile/1，ZIP 内以 config.json 描述引用的模板。内置数字和默认金币模板由目标程序提供。core.py 的独立参数检查允许未标定的设备先导入配置。快速复测可在源码目录运行 python -m unittest test_settings219 test_parameters219 test_profiles test_profile_recovery218。完整成品另附一份从出厂配置导出的「随包默认设置.zip」。源码目录中没有个人模板和配置。
 
 ## v2.12.0 同版本修复
 

@@ -55,7 +55,7 @@ import viewport
 import reward_flow as flow
 
 APP_NAME = "卫戍自动倒转助手"
-VERSION = "2.12.0"
+VERSION = "2.12.1"
 
 
 def _interval_summary(counts):
@@ -397,10 +397,8 @@ class ClickerConfig:
         return (int(self.money_region_left), int(self.money_region_top),
                 int(self.money_region_width), int(self.money_region_height))
 
-    def validate(self) -> None:
-        """检查是否可以开始运行；不合法时抛出带中文说明的 ValueError。"""
-        if self.click_x is None or self.click_y is None:
-            raise ValueError("请先设置「连点位置」（可以点右侧的「拾取」）。")
+    def validate_parameters(self) -> None:
+        """校验可独立保存的参数范围，允许尚未选择窗口、目标或标定区域。"""
         if not (10 <= self.click_interval_ms <= 60000):
             raise ValueError("「连点间隔」需要在 10 ~ 60000 毫秒之间。")
         if not (10 <= self.detect_interval_ms <= 60000):
@@ -417,6 +415,14 @@ class ClickerConfig:
             raise ValueError("「晋升奖励目标匹配阈值」需要在 0.00 ~ 1.00 之间。")
         if not (0 <= self.reward_confirm_delay_ms <= 5000):
             raise ValueError("「晋升奖励复核等待」需要在 0 ~ 5000 毫秒之间。")
+        if not (0.80 <= self.ui_font_scale <= 1.40):
+            raise ValueError("「界面字号」需要在 0.80 ~ 1.40 之间。")
+
+    def validate(self) -> None:
+        """检查是否可以开始运行；不合法时抛出带中文说明的 ValueError。"""
+        if self.click_x is None or self.click_y is None:
+            raise ValueError("请先设置「连点位置」（可以点右侧的「拾取」）。")
+        self.validate_parameters()
         if not self.templates:
             raise ValueError("请先添加至少一张「识别图像」。")
         enabled = set(self.enabled_template_indices())
@@ -543,8 +549,6 @@ class ClickerConfig:
             raise ValueError("已勾选「坐标相对目标窗口」，请填写目标窗口标题（例如：明日方舟）。")
         if self.foreground_only and not self.target_window.strip():
             raise ValueError("已开启「仅当目标窗口在前台时点击」，请填写目标窗口标题。")
-        if not (0.80 <= self.ui_font_scale <= 1.40):
-            raise ValueError("「界面字号」需要在 0.80 ~ 1.40 之间。")
 
 
 @dataclass
@@ -4294,7 +4298,22 @@ def save_config_file(path: str | Path, config: ClickerConfig, *, expected=...) -
     return raw
 
 
-def _atomic_config_write(path: Path, raw: bytes, previous: bytes | None = None) -> None:
+def _replace_config(tmp: Path, path: Path, expected: bytes | None) -> None:
+    """Retry a brief Windows file lock without overwriting a newer revision."""
+    for delay in (0, .025, .075, .15):
+        if delay:
+            time.sleep(delay)
+        try:
+            if _config_bytes(path) != expected:
+                raise OSError("配置文件已在程序外更改，请重新启动后再修改。")
+            tmp.replace(path)
+            return
+        except OSError as exc:
+            if delay == .15 or getattr(exc, 'winerror', None) not in (5, 32, 33):
+                raise
+
+
+def _atomic_config_write(path: Path, raw: bytes, previous: bytes | None = None, *, rotate=True) -> None:
     import os
     import tempfile
 
@@ -4306,23 +4325,23 @@ def _atomic_config_write(path: Path, raw: bytes, previous: bytes | None = None) 
             f.write(raw)
             f.flush()
             os.fsync(f.fileno())
-        if previous is None:
-            tmp.replace(path)
+        if previous is None or not rotate:
+            _replace_config(tmp, path, previous)
             return
         # 新内容已落盘再轮换备份，磁盘写满时不丢旧标定。
         backup = path.with_suffix(path.suffix + ".bak")
         older = _config_bytes(backup)
         if older != previous:
-            _atomic_config_write(backup, previous)
+            _atomic_config_write(backup, previous, older, rotate=False)
         try:
-            tmp.replace(path)
+            _replace_config(tmp, path, previous)
         except OSError:
             # 主文件只读或被占用。仅撤销本次轮换，保留外部更新。
             if older != previous and _config_bytes(backup) == previous:
                 if older is None:
                     backup.unlink(missing_ok=True)
                 else:
-                    _atomic_config_write(backup, older)
+                    _atomic_config_write(backup, older, previous, rotate=False)
             raise
     finally:
         if tmp is not None:

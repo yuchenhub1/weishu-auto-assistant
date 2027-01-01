@@ -9,6 +9,7 @@ build/
 logs/
 困难样本/
 奖励诊断/
+随包默认设置.zip
 
 # Local Python environments and caches
 .venv/

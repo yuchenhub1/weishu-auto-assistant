@@ -1,7 +1,9 @@
 """Named, self-contained local configurations. No game capture or input."""
 from __future__ import annotations
 
+from contextlib import ExitStack
 from dataclasses import dataclass
+from datetime import datetime
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -136,8 +138,9 @@ def _config(raw):
         raise ValueError('方案模板条目过多。')
     if winapi.parse_hotkey(cfg.hotkey_start) == winapi.parse_hotkey(cfg.hotkey_stop):
         raise ValueError('开始和停止热键不能相同。')
-    if not 0.8 <= cfg.ui_font_scale <= 1.4:
-        raise ValueError('方案字号应在 80% 至 140% 之间。')
+    cfg.validate_parameters()
+    if cfg.fund_cycle and not 0 < cfg.fund_low < cfg.fund_high <= 9999:
+        raise ValueError('资金切换要求 0 < 下限 X < 上限 Y ≤ 9999。')
     if cfg.strategy.get('speed_mode', 'manual') not in tuple(core.adaptive_speed.MODES):
         raise ValueError('方案中的速度模式无效。')
     for key in ('replay', 'miss_tracking'):
@@ -237,8 +240,10 @@ class ProfileStore:
         return _unpack(_unchanged(self.path(name), expected), preview=preview)
 
     def save(self, name, cfg, *, expected=None):
-        """cfg uses custom coin paths only. Digit references always come from the app."""
-        dest = self.path(name)
+        _write(self.path(name), self.bundle(cfg), expected)
+
+    def bundle(self, cfg):
+        """Serialize a current form directly, preserving custom coin and card images."""
         images, sources = {}, {}
         total = 0
 
@@ -269,7 +274,7 @@ class ProfileStore:
 
         portable = _map_files(cfg, collect)
         portable.money_templates = []
-        _write(dest, _pack(portable, images), expected)
+        return _pack(portable, images)
 
     def copy(self, source, name, *, expected=None):
         data = _unchanged(self.path(source), expected)
@@ -288,11 +293,15 @@ class ProfileStore:
         _unchanged(path, expected)
         path.unlink()
 
-    def import_file(self, source, name):
+    @staticmethod
+    def open_file(source):
         source = Path(source)
         if source.suffix.lower() != '.zip':
-            raise ValueError('请选择助手导出的 ZIP 方案包。')
-        profile = _unpack(_read(source, _MAX_TOTAL + _MAX_CONFIG))
+            raise ValueError('请选择助手导出的 ZIP 设置文件，无需解压。')
+        return _unpack(_read(source, _MAX_TOTAL + _MAX_CONFIG))
+
+    def import_file(self, source, name):
+        profile = self.open_file(source)
         # Rebuild the archive to discard any outer file data and unneeded metadata.
         _write(self.path(name), _pack(profile.config, profile.images))
 
@@ -306,6 +315,13 @@ class ProfileStore:
 
     def load(self, name, *, expected=None):
         profile = self.read(name, expected=expected)
+        with ExitStack() as undo:
+            cfg = self.install(profile, undo)
+            undo.pop_all()
+            return cfg
+
+    def install(self, profile, undo):
+        """Restore verified image bytes, never overwriting an existing template."""
         paths = {}
         for ref, data in profile.images.items():
             _, digest, *parts = ref.split('/')
@@ -320,8 +336,18 @@ class ProfileStore:
                     raise ValueError(f'已存在不同内容的「{filename}」，请先检查本机方案模板。')
             else:
                 _write(dest, data)
+                undo.callback(_discard_new_image, dest, data)
             paths[ref] = str(dest.relative_to(self.base))
         return _map_files(profile.config, paths.__getitem__)
+
+
+def _discard_new_image(dest, original):
+    # Only undo files created by this attempt, never a changed or pre-existing image.
+    try:
+        if _read(dest, _MAX_IMAGE) == original:
+            dest.unlink()
+    except (OSError, ValueError):
+        pass
 
 
 def _idle(app):
@@ -343,16 +369,42 @@ def _current(app):
 
 
 def activate(app, store, name, *, expected=None):
-    """Validate first. Keep the previous configuration until both UI and hotkeys accept the new one."""
+    """Open a named profile through the same transaction as a portable settings file."""
+    _idle(app)
+    _activate(app, store, name, store.read(name, expected=expected))
+
+
+def _activate(app, store, name, profile):
     _idle(app)
     if app._config_load_error:
         raise ValueError(app._config_load_error)
     if store.base != Path(app.base_dir).resolve():
         raise ValueError('请先将方案导入当前助手的本机方案列表。')
+    with ExitStack() as undo:
+        cfg = store.install(profile, undo)
+        _apply_settings(app, store, cfg, undo)
+
+    ui = app.ui
+    ui.ready = ui.reviewed = False
+    ui.last_scan = ui.report = None
+    ui.scan_row.pack_forget()
+    ui.stage_text.configure(text='01    /    03     采集画面')
+    ui.welcome_title.configure(text='核对新方案的商店画面')
+    ui.welcome_note.configure(text='请确认目标窗口与标定分辨率。\n可截取普通商店画面，也可导入本地截图。')
+    ui.skip.configure(text='沿用已有配置，进入总览')
+    ui.show('welcome')
+    ui.initialize()
+    app._log(f'已载入方案「{name}」。请重新核对画面、目标名单和旧牌保护。')
+
+
+def _apply_settings(app, store, cfg, undo):
+    import shop_import
     old = _current(app)
-    cfg = store.load(name, expected=expected)
     absolute = _map_files(cfg, lambda ref: str(store.base / ref))
     startup_check._check_roster(absolute)
+    for i, (card, body) in enumerate(zip(absolute.templates, absolute.template_bodies)):
+        if body and absolute.template_kind_at(i) == 'operator':
+            shop_import.check_body(card, body)
     if any(Path(path).name.startswith('body-') for path in absolute.template_bodies):
         materials.library(core.front_library.load(), absolute)
     for path in absolute.coin_templates:
@@ -371,6 +423,7 @@ def activate(app, store, name, *, expected=None):
     try:
         apply(cfg)
         app._config_snapshot = core.save_config_file(app.config_file, cfg, expected=app._config_snapshot)
+        undo.pop_all()  # The on-disk config now owns these files, even if a later UI refresh fails.
     except Exception:
         try:
             apply(old)
@@ -386,16 +439,80 @@ def activate(app, store, name, *, expected=None):
             app.root.after_cancel(app._save_job)
             app._save_job = None
 
-    ui.ready = ui.reviewed = False
-    ui.last_scan = ui.report = None
-    ui.scan_row.pack_forget()
-    ui.stage_text.configure(text='01    /    03     采集画面')
-    ui.welcome_title.configure(text='核对新方案的商店画面')
-    ui.welcome_note.configure(text='请确认目标窗口与标定分辨率。\n可截取普通商店画面，也可导入本地截图。')
-    ui.skip.configure(text='沿用已有配置，进入总览')
-    ui.show('welcome')
-    ui.initialize()
-    app._log(f'已载入方案「{name}」。请重新核对画面、目标名单和旧牌保护。')
+
+def export_settings(app):
+    """Save the live form as a portable ZIP without creating a named local profile."""
+    return _settings_action(app, importing=False)
+
+
+def import_settings(app):
+    """Select and immediately apply a local ZIP. The engine remains stopped."""
+    return _settings_action(app, importing=True)
+
+
+def _settings_action(app, *, importing):
+    ui = app.ui
+    if app._offline_dialog:
+        ui.notice('请先关闭当前操作窗口。', error=True)
+        return False
+    app._offline_dialog = True
+    error = '设置导入失败' if importing else '设置导出失败'
+    try:
+        _idle(app)
+        if app._config_load_error:
+            raise ValueError(app._config_load_error)
+        options = dict(parent=app.root, filetypes=[('助手设置与方案', '*.zip')])
+        if importing:
+            choice = filedialog.askopenfilename(**options, title='导入并应用设置 · 选择助手导出的 ZIP 文件')
+        else:
+            choice = filedialog.asksaveasfilename(
+                **options, title='导出设置和自定义模板', defaultextension='.zip',
+                initialfile=datetime.now().strftime('卫戍助手设置_%Y%m%d_%H%M%S.zip'),
+                confirmoverwrite=False)
+        if not choice:
+            return False
+        # Native file dialogs run a nested event loop. Re-check before touching disk.
+        _idle(app)
+        path = _local(Path(choice))
+        store = ProfileStore(app.base_dir)
+        if importing:
+            profile = store.open_file(path)
+            _activate(app, store, path.name, profile)
+            cfg = profile.config
+            count = len(cfg.equipment_template_indices())
+            label = f'已导入  ·  干员 {len(cfg.templates)-count}  ·  装备 {count}  ·  刷新 {cfg.click_interval_ms} 毫秒'
+            ui.settings_status.set(label)
+            ui.notice('已应用设置，请核对窗口、名单和旧牌保护。')
+        else:
+            if path.suffix.lower() != '.zip':
+                raise ValueError('请将设置保存为 .zip 文件。')
+            _component(path.name, 160)
+            expected = None
+            if path.exists():
+                try:
+                    expected = store.open_file(path).revision
+                except (OSError, ValueError) as exc:
+                    raise ValueError('同名文件无法确认为助手设置，已保留原文件。请另选文件名。') from exc
+                if not messagebox.askyesno('替换设置文件', f'用当前设置和模板替换「{path.name}」？',
+                                           parent=app.root, default='no'):
+                    return False
+                _idle(app)
+            data = store.bundle(_current(app))
+            verified = _unpack(data)
+            _write(path, data, expected)
+            ui.settings_status.set(f'已导出设置和 {len(verified.images)} 张模板  ·  导入时直接选择 ZIP 文件。')
+            ui.notice('设置已导出，保存位置已记入运行日志。')
+            app._log(f'已导出设置与模板到「{path}」。')
+        if ui.message and ui.message[0] in ('设置导入失败', '设置导出失败'):
+            ui.dismiss()
+        return True
+    except Exception as exc:
+        if not app._closing:
+            ui.error(error, str(exc) or type(exc).__name__)
+            ui.notice(error + '，请查看上方提示。', error=True)
+        return False
+    finally:
+        app._offline_dialog = False
 
 
 class ProfileDialog(tk.Toplevel):

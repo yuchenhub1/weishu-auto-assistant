@@ -191,6 +191,8 @@ class Workspace:
         watch_write(self.tip, app.var_tip, self.tip_changed)
         self.body=tk.Frame(self.main,bg=BG)
         self.local_status=tk.StringVar(root,value='配置保存在本机')
+        self.settings_buttons=[]
+        self.settings_status=tk.StringVar(root,value='将策略、干员、装备、刷新与购买设置备份为 ZIP。')
         footer=tk.Frame(self.main,bg=PAPER)
         footer.pack(side='bottom',fill='x')
         self.body.pack(fill='both',expand=True)
@@ -445,6 +447,21 @@ class Workspace:
         w.bind('<Configure>',lambda e:w.configure(wraplength=max(72,e.width-self.p(4))) if abs(e.width-self.p(4)-int(w['wraplength']))>2 else None)
         return w
 
+    def settings_bar(self):
+        import profiles
+        box=self.sheet()
+        actions=tk.Frame(box,bg=PAPER)
+        actions.pack(side='right',padx=(self.p(12),0))
+        for label,command in (('导出设置',profiles.export_settings),('导入设置',profiles.import_settings)):
+            button=self.btn(actions,label,lambda fn=command:fn(self.a),lock=True)
+            if command is profiles.import_settings:
+                button.configure(fg=TEAL,bg=SOFT,activebackground='#c9ede5',activeforeground=TEAL)
+                button._round()
+            button.pack(side='left',padx=(self.p(7),0))
+            self.settings_buttons.append(button)
+        self.label(box,'本地设置',font=self.a.f_body_bold).pack(anchor='w')
+        self.flow(box,'',textvariable=self.settings_status).pack(fill='x',pady=(self.p(3),0))
+
     def build_welcome(self):
         a,p=self.a,self.p
         self.pending=True
@@ -494,6 +511,7 @@ class Workspace:
         self.file_btn=self.action(r,'导入本地截图',lambda:self.open_shot('file'))
         self.file_btn.configure(bg='#25475b',fg='white',activebackground='#305567',activeforeground='white')
         for w in (self.snap_btn,self.file_btn):w._round()
+        self.settings_bar()
         b=self.sheet()
         r=self.line(b,0)
         self.label(r,'目标窗口',font=a.f_body_bold).pack(side='left',padx=(0,p(15)))
@@ -543,6 +561,8 @@ class Workspace:
     def check_controls(self):
         locked=self.warming or self.a._is_busy_ui()
         self.retry_btn.configure(state='disabled' if locked else 'normal')
+        for button in self.settings_buttons:
+            button.configure(state='disabled' if locked or self.a.engine is not None else 'normal')
         for w in (self.snap_btn,self.file_btn,self.a.btn_screen_test,self.skip):
             w.configure(state='normal' if self.ready and not locked else 'disabled')
 
@@ -719,6 +739,8 @@ class Workspace:
 
     def build_home(self):
         a,p=self.a,self.p
+        self.settings_bar()
+        self.check_controls()
         strip=self.sheet()
         self.metrics={}
         for i,title in enumerate(('运行时长','当前资金','刷新次数','购买次数','出售次数')):
