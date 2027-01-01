@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
+<title>卫戍助手 v2.12.0 · 离线验收</title>
+<style>
+*{box-sizing:border-box}html{scroll-padding-top:24px}body{margin:0;background:#f0f5f8;color:#102d42;font:16px/1.7 "Microsoft YaHei UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}main,.metrics,header>div,nav>div{max-width:1160px;margin:auto;padding:0 30px}a{color:#006e69;text-underline-offset:4px;text-decoration-color:#76bcb7}a:hover{text-decoration-thickness:2px}a:focus-visible,summary:focus-visible{outline:3px solid #d08a1c;outline-offset:4px}
+header{background:radial-gradient(ellipse at top right,#165961,transparent 65%),#0b2336;color:white}header>div{padding-top:28px;padding-bottom:84px}.spread{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header a{color:#98f5dc}header strong{letter-spacing:.08em}header strong:before{content:"";display:inline-block;background:#63e3c2;width:10px;height:16px;transform:skewX(-20deg);margin-right:12px;vertical-align:-2px}header small{color:#bad5db}header p{color:#d0e9f0;max-width:1040px;margin:0}h1{font-size:clamp(30px,4vw,46px);line-height:1.3;margin:32px 0 10px;letter-spacing:.01em}h2{font-size:25px;line-height:1.35;margin:0}h3{font-size:18px;margin:0 0 6px}p{margin:10px 0;color:#425d70}nav{background:transparent}nav>div{display:flex;gap:18px;flex-wrap:wrap;font-weight:bold;font-size:14px;padding:16px 30px}nav a{text-decoration:none}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:-52px}article,section{background:white;border:1px solid #dce6eb;border-radius:15px}.cards article{padding:18px 20px;box-shadow:0 8px 18px #09213408}.cards b{display:block;color:#007b71;font:700 clamp(28px,3vw,38px)/1.33 "Segoe UI",sans-serif}.cards small{color:#516775}.cards span{font-weight:600;font-size:15px}section{margin:0 0 20px;padding:26px 28px}h2 em{font-style:normal;color:#04786d;font-family:"Segoe UI";font-size:16px;margin-right:12px}section .sub{color:#536c7c;font-size:14px;margin:6px 0 18px}
+.key{display:flex;gap:14px;font-size:14px;color:#435c6b}.key span:before{display:inline-block;content:"";background:#97acbe;height:9px;width:18px;border-radius:4px;margin-right:6px}.key span:last-child:before{background:#008a7e}
+.measures{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.measure{background:#f7fafb;padding:15px 18px;border-radius:11px;border-color:#e3edf1}.measure a{font-weight:bold;color:#123445}.measure p{margin:3px 0 10px;font-size:14px}.measure strong{color:#00776a;font-size:14px}.track{display:grid;grid-template-columns:minmax(60px,1fr) 102px;align-items:center;gap:12px;font-size:14px}.track i{height:9px;border-radius:2px 9px 9px 2px;background:#97acbe}.alt i{background:#008a7e}.track b{text-align:right;font-family:Consolas,monospace}.alt b{color:#006b64}
+.note{background:#fff6df;border-left:4px solid #c17c19;color:#66420b;padding:12px 16px;margin:16px 0 0;border-radius:4px;font-size:15px}.wrap{overflow-x:auto;margin:14px 0}#use th{white-space:nowrap}#use table{min-width:0}table{width:100%;min-width:570px;border-collapse:collapse;font-size:15px}th,td{padding:11px 14px;text-align:left;border-bottom:1px solid #dfebef;vertical-align:top}th{background:#eaf2f6;color:#28485c}tr:last-child td{border:0}tbody tr:nth-child(even){background:#f6f9fb}details{margin-top:16px;background:#f5f9fa;padding:12px 16px;border-radius:8px}summary{cursor:pointer;color:#066a64;font-weight:600}footer{padding:10px 0 48px;color:#546c79;font-size:14px}.navlinks{display:flex;gap:10px 20px;flex-wrap:wrap;margin-top:12px;font-size:14px}section p:last-child{margin-bottom:0}
+@media(max-width:860px){.cards{grid-template-columns:repeat(2,1fr)}.measures{grid-template-columns:1fr}section{padding:20px}main,.metrics,header>div,nav>div{padding-left:16px;padding-right:16px}.cards article{padding:14px 15px}header>div{padding-bottom:75px}}@media(max-width:520px){.cards{gap:9px}.cards small{display:block;font-size:12px}.cards span{font-size:13px}body{font-size:15px}h2{font-size:21px}.measure{padding:13px}section{padding:16px}nav>div{gap:12px}.measure .spread{gap:4px}header small{width:100%}#use th,#use td{display:block;padding:8px}#use th{border-bottom:0}th,td{padding:8px}.cards b{font-size:26px}}
+@media print{body{font-size:11pt;background:white}header,header *,a{color:#102d42!important;background:white}header>div{padding:0 0 12px}.cards{margin-top:0;gap:7px}.cards b{font-size:20pt}.cards article{padding:8px}nav{display:none}main{padding:0}section{margin-top:16px;padding:12px}article,tr,h2{break-inside:avoid}h2{break-after:avoid}.measures{grid-template-columns:repeat(2,1fr)}.track i{print-color-adjust:exact}table{font-size:10pt}.wrap{overflow:visible}}
+</style></head>
+<body id="top"><header><div>
+<div class="spread"><strong>卫戍助手　v2.12.0</strong><small>2027 年 1 月 1 日　·　Windows 64 位</small></div>
+<h1>离线验收报告</h1>
+<p>本次修复集中在商店文字、金币投放、领取奖励后出售和刷新时机。使用两段本地录像、实拍裁图、合成遮挡及模拟输入。没有向实际游戏发送操作。</p>
+</div></header>
+<div class="metrics"><div class="cards">
+<article><span>真实录像总帧数</span><b>120,836</b><small>全片复查资金和指针候选</small></article>
+<article><span>补读资金</span><b>+97 帧</b><small>保留原有数值和置信度</small></article>
+<article><span>新增留出区间</span><b>102 / 102</b><small>普通商店五区均在容差内</small></article>
+<article><span>自动化测试通过</span><b>1127</b><small>独立源码包复测</small></article>
+</div></div>
+<nav aria-label="报告导航"><div><a href="#coins">用币耗时</a><a href="#film">录像核对</a><a href="#guard">交易保护</a><a href="#scope">适用范围</a><a href="#history">首轮数据</a><a href="从零开始配置.html">图文配置指南 ↗</a></div></nav>
+<main>
+<section id="coins"><div class="spread"><h2><em>01</em>金币用在哪些环节更快了</h2><div class="key"><span>原版</span><span>本次修复</span></div></div>
+<p class="sub">每组横条独立对比中位数。识别使用原录像样本，拖动在内存窗口中按系统时钟执行。各项不能相加。</p>
+<div class="measures"><article class="measure"><div class="spread"><a href="docs/v2.12.0/金币/识别与切组复测.md">首次找到金币 ↗</a><strong>耗时减少 27.3%</strong></div>
+<p>153 组含金币画面，含图像判断和等待</p><div class="track"><i></i><b>101.73 ms</b></div><div class="track alt"><i style="width:72.67%"></i><b>73.93 ms</b></div></article><article class="measure"><div class="spread"><a href="docs/v2.12.0/金币/连续拖动复测.md">连续五枚的完整流程 ↗</a><strong>耗时减少 4.3%</strong></div>
+<p>6 轮轻微位移，含识别、等待、模拟消耗确认</p><div class="track"><i></i><b>3672.79 ms</b></div><div class="track alt"><i style="width:95.74%"></i><b>3516.34 ms</b></div></article><article class="measure"><div class="spread"><a href="docs/v2.12.0/金币/连续拖动复测.md">连续五枚的鼠标动作 ↗</a><strong>耗时减少 8.9%</strong></div>
+<p>12 轮，仅统计动作，10 轮更快</p><div class="track"><i></i><b>2093.78 ms</b></div><div class="track alt"><i style="width:91.14%"></i><b>1908.22 ms</b></div></article><article class="measure"><h3>画面迟到时会等得更久</h3><p>正常经济组直接用币。只在经济转叠层前集中核验余币。原格一直有币时，程序先等画面更新。看不清格底、无法区分前一笔到账时暂停出售。</p></article></div>
+<div class="note">349 组中 398 枚币有 391 枚成为可拖动候选，两版一致。其余 7 枚的首帧都已检出，后续出现手动拖动或退出动画，程序中止使用旧位置。</div></section>
+<section id="film"><h2><em>02</em>两段录像里看到了什么</h2>
+<p class="sub">长片 104,641 帧，短片 16,195 帧，均为 1080p、90% UI。同段的相邻画面经常重复。</p>
+<div class="wrap"><table><thead><tr><th>检查</th><th>结果</th><th>结果的含义</th></tr></thead><tbody>
+<tr><td>资金与高光</td><td>113,172 → 113,269 帧</td><td>新读出的 97 帧均与前后读数一致。全片含非商店画面，不能把可读帧占比当作读数准确率。</td></tr>
+<tr><td>指针遮挡</td><td>1,709 → 147 帧需等待</td><td>保留长片摆渡人 120 帧和短片诗怀雅 27 帧。共同盟约和奖励界面带来的多余候选已排除。移开后仍要重新读取姓名。</td></tr>
+<tr><td>五区标定</td><td>40 → 93 → 102 张</td><td>独立片段的 102 张普通商店，以同布局各边误差不超过 7 像素为准，依次对照原模型、微调和几何复核。</td></tr>
+<tr><td>领奖后位置</td><td>26 段</td><td>26 个奖励与 26 个精锐均与参照一致。多个片段的位置相同，格位变化另用模拟覆盖。</td></tr>
+</tbody></table></div>
+<div class="navlinks"><a href="docs/v2.12.0/资金/补读明细.csv">资金明细</a><a href="docs/v2.12.0/商店/long-指针复查.csv">长片指针</a><a href="docs/v2.12.0/商店/short-指针复查.csv">短片指针</a><a href="docs/v2.12.0/备战/五区标定微调.md">五区校准</a><a href="docs/v2.12.0/备战/连锁与外观复核.md">备战与外观</a></div></section>
+<section id="guard"><h2><em>03</em>哪些时候应等待或停止</h2>
+<p>随包连点间隔为 140 毫秒。这是最短值。商店仍在滑动、资金尚未稳定或刚刚买牌时都需要额外时间。五分钟动态换牌模拟中，排除 9 次失焦间隔，1,007 个间隔的中位数为 267.64 毫秒，最短为 178.55 毫秒。测量包含预设动画和本机负载。</p>
+<div class="wrap"><table><thead><tr><th>离线定向测试</th><th>修复前</th><th>修复后</th></tr></thead><tbody>
+<tr><td>五枚金币，购入后、售前与切组均符合预期</td><td>60 / 87</td><td>87 / 87</td></tr>
+<tr><td>满员连锁合成、保护与切组符合预期</td><td>47 / 160</td><td>160 / 160</td></tr>
+<tr><td>无资金条件的刷新提前重试</td><td>56 / 88</td><td>0 / 88</td></tr>
+<tr><td>检测到扣款后提前重试</td><td>40 / 60</td><td>0 / 60</td></tr>
+<tr><td>1.26 至 2.95 秒的购入和出售反馈通过确认</td><td>10 / 44</td><td>44 / 44</td></tr></tbody></table></div>
+<p>按设置单独处理精锐和奖励。保护格、同名异皮肤或其他格位异常时保留保护。旧配置里的已有重复项不会被自动删除。使用前请确认名单、组别和两处卖牌开关。</p>
+<div class="navlinks"><a href="docs/v2.12.0/金币/五枚金币模拟.md">延迟与中断</a><a href="docs/v2.12.0/金币/分段到账模拟.md">分段到账</a><a href="docs/v2.12.0/刷新/弱网复查.md">延迟反馈</a><a href="docs/v2.12.0/刷新/五分钟换牌.csv">刷新间隔</a></div></section>
+<section id="scope"><h2><em>04</em>在你的窗口上先检查哪几处</h2>
+<p>先在「截图测试」核对六卡下沿、两位数资金、十格位置与黄色刷新键。商店、资金和按钮可能采用不同缩放。检查「干员与装备」中的姓名与盟约图、PRTS 外观和启用状态。随包启用诗怀雅和摆渡人，忍冬默认停用。</p>
+<p class="note">100% UI 只有真实裁图，全窗口用拼接画面核对。4K 采用缩放，网络延迟和鼠标使用模拟器。尚未验证原生 4K、100% UI 整局或真实网络交易成功率。</p>
+<div class="navlinks"><a href="本次修复.md">修复清单和详细数据</a><a href="新版使用说明.md">使用说明</a><a href="从零开始配置.html">图文配置指南</a><a href="TODO.md">验收清单</a></div></section>
+<section id="history"><h2><em>05</em>首轮测试存档</h2><p>下方为本次修复前的 v2.12.0 首发记录。此前的疑难帧、运行时间和测试计数按当时的版本保留。</p>
+<details><summary>展开首轮性能与识别记录</summary>
+<section id="speed"><div class="spread"><h2><em>01</em>哪些操作更快了</h2><div class="key"><span>原方案</span><span>采用方案</span></div></div>
+<p class="sub">各图为实测中位耗时，同一图内等比例显示。测试任务与单位工作量不同，不能相加。点击项目名称可查看方法和数据。</p>
+<div class="measures"><article class="measure"><div class="spread"><a href="docs/v2.12.0/商店/原帧识别对照.md">商店姓名与盟约 ↗</a><strong>耗时减少 29.3%</strong></div>
+<p>三目标初筛 · 长片 104,641 帧</p><div class="track"><i></i><b>7.458 ms</b></div><div class="track alt"><i style="width:70.729%"></i><b>5.275 ms</b></div></article><article class="measure"><div class="spread"><a href="docs/v2.12.0/备战/备战并行对照.md">备战区十格 ↗</a><strong>耗时减少 36.9%</strong></div>
+<p>独立身份核对 · 26 段，936 次对照</p><div class="track"><i></i><b>276.91 ms</b></div><div class="track alt"><i style="width:63.122%"></i><b>174.79 ms</b></div></article><article class="measure"><div class="spread"><a href="docs/v2.12.0/金币/销毁标志检测耗时.md">金币交互画面 ↗</a><strong>耗时减少 74.6%</strong></div>
+<p>币名、拖动及单击 · 长片 13,081 张</p><div class="track"><i></i><b>13.57 ms</b></div><div class="track alt"><i style="width:25.350%"></i><b>3.44 ms</b></div></article><article class="measure"><div class="spread"><a href="docs/v2.12.0/金币/投币处理计时.csv">连续使用 5 枚金币 ↗</a><strong>耗时减少 32.8%</strong></div>
+<p>24 轮模拟 · 仅处理耗时，不含动作与等待</p><div class="track"><i></i><b>326.83 ms</b></div><div class="track alt"><i style="width:67.176%"></i><b>219.55 ms</b></div></article><article class="measure"><div class="spread"><a href="docs/v2.12.0/金币/拖币耗时与中止复核.md">快速拖动动作 ↗</a><strong>耗时减少 2.5%</strong></div>
+<p>12 轮模拟 · 仅计动作时钟和中止检查</p><div class="track"><i></i><b>401.4 ms</b></div><div class="track alt"><i style="width:97.544%"></i><b>391.54 ms</b></div></article><article class="measure"><div class="spread"><a href="docs/v2.12.0/录像/奖励检测耗时.md">晋升奖励 ↗</a><strong>耗时减少 32.1%</strong></div>
+<p>两项判据合测 · 120,836 帧</p><div class="track"><i></i><b>3.4846 ms</b></div><div class="track alt"><i style="width:67.867%"></i><b>2.3649 ms</b></div></article></div>
+<p class="note"><b>保留拖动和松手时的安全检查。</b> 连续用币的处理耗时只算程序计算与模拟取图。画面确实有“销毁”按钮时仍做完整匹配，含按钮的合成组中位耗时增加约 1 毫秒。</p>
+</section>
+<section id="verify"><h2><em>02</em>两片回放还剩哪些提示</h2>
+<p>基线与合并后的版本逐帧对照，发行源码再重点回放 510 帧，覆盖两片原有关键帧、补读金额和奖励过渡等画面。另外从独立解压目录按约 140 毫秒间隔抽取 14,386 帧，逐项检查识别输出。</p>
+<div class="wrap"><table><thead><tr><th>录像</th><th>实际帧数</th><th>基线提示</th><th>合并后提示</th><th>重点复测仍提示</th><th>独立采样中提示</th></tr></thead>
+<tbody><tr><td>短片</td><td>16,195</td><td>55</td><td>0</td><td>0 / 145</td><td>0 / 1,928</td></tr><tr><td>长片</td><td>104,641</td><td>215</td><td>42</td><td>22 / 365</td><td>3 / 12,458</td></tr></tbody></table></div>
+<p>余下 17 张金光画面暂时无法确认资金，另有 5 张商店仍在横向收放。实际切组会复核余额。模拟把重试缩短到 35 或 45 毫秒，部分画面在消费前的余额 22 就确认，错过随后显示的 19。因此保留 60 毫秒。</p>
+<details><summary>查看长片 13 段关键画面和复核结果</summary>
+<p class="sub">时间为分、秒及毫秒。按连续帧合并。读钱以每帧独立起算，另加 0、5、15、25 毫秒的模拟取图耗时，不引用历史金额。</p>
+<div class="wrap"><table><thead><tr><th>起点</th><th>帧号</th><th>原提示</th><th>后续复核或处理</th></tr></thead><tbody><tr><td>06:00.367</td><td>21623–21626</td><td>资金未确认</td><td>两种延迟下首帧未确认，后续读到 18</td></tr><tr><td>08:35.467</td><td>30929</td><td>资金未确认</td><td>下次读到 28</td></tr><tr><td>08:51.083</td><td>31866–31867</td><td>资金未确认</td><td>下次读到 28</td></tr><tr><td>13:42.567</td><td>49355</td><td>资金未确认</td><td>下次读到 48</td></tr><tr><td>17:27.000</td><td>62821–62822</td><td>刷新未通过、标定或比例冲突</td><td>等商店停稳后再截图</td></tr><tr><td>18:13.283</td><td>65598–65599</td><td>标定或比例冲突</td><td>等商店停稳后再截图</td></tr><tr><td>18:33.950</td><td>66838–66839</td><td>资金未确认</td><td>下次读到 75</td></tr><tr><td>19:11.067</td><td>69065</td><td>资金未确认</td><td>下次读到 75</td></tr><tr><td>19:13.267</td><td>69197</td><td>资金未确认</td><td>下次读到 77</td></tr><tr><td>20:41.850</td><td>74512–74514</td><td>资金未确认</td><td>下次读到 84</td></tr><tr><td>22:20.867</td><td>80453</td><td>资金未确认</td><td>下次读到 88</td></tr><tr><td>26:05.350</td><td>93922</td><td>资金未确认</td><td>下次读到 73</td></tr><tr><td>28:43.283</td><td>103398</td><td>标定或比例冲突</td><td>等商店停稳后再截图</td></tr></tbody></table></div></details>
+<div class="navlinks"><a href="docs/v2.12.0/录像/版本逐帧核对.csv">逐片统计 CSV</a><a href="docs/v2.12.0/录像/long-发行复查关键帧.csv">22 张提示明细</a><a href="docs/v2.12.0/资金/重试间隔与切组.md">资金重试对照</a></div>
+</section>
+<section id="clock"><h2><em>03</em>140 毫秒是刷新间隔下限</h2>
+<p>前两组使用相同的 110 毫秒模拟换牌延迟和自适应速度。重叠运行时段内，刷新频率从每秒 4.713 次增至 5.242 次。新版取图次数也增加了。三组使用真实系统计时，运行时间有重叠。</p>
+<div class="wrap"><table><thead><tr><th>测试</th><th>持续时间</th><th>模拟刷新</th><th>失焦恢复</th><th>最短间隔</th></tr></thead><tbody><tr><td>原调度</td><td>3 小时 2 分</td><td>51,437</td><td>67</td><td>177.08 ms</td></tr><tr><td>新版调度</td><td>3 小时 2 分</td><td>57,341</td><td>75</td><td>167.37 ms</td></tr><tr><td>动态换牌</td><td>4 小时 0 分</td><td>48,159</td><td>63</td><td>178.16 ms</td></tr></tbody></table></div>
+<p>动态换牌的模拟延迟为 110 至 530 毫秒。共检查 48,158 个相邻间隔，均未在模拟停稳前刷新。 这一组采用手动速度和自动 UI 检测。每一组都使用无购买目标的模拟商店，出现过预期的无进展提醒。</p>
+<div class="navlinks"><a href="docs/v2.12.0/稳定性/真实时钟长跑.md">长跑条件和统计</a><a href="docs/v2.12.0/稳定性/长跑分钟记录.csv">分钟记录 CSV</a></div>
+</section>
+<section id="sales"><h2><em>04</em>三合一后两张牌是否都卖出</h2>
+<p>7,344 组模拟交易要求同时卖出奖励和精锐。程序均先卖奖励，再卖精锐，切组后保留了原有的无关干员。测试包含奖励与精锐或旧牌同名、奖励落在原来格位、备战区拥挤等情况。</p>
+<p>另外 1,905 组检查出售开关和保护格，共卖出 762 张，均符合预期。格位和身份由测试对象提供，不能据此估算实机识别率。</p>
+<div class="navlinks"><a href="docs/v2.12.0/备战/三合一出售与切组.md">9,249 组模拟交易的设置和结果</a></div></section>
+<section id="use"><h2><em>05</em>首次使用先核对这三处</h2>
+<div class="wrap"><table><tbody>
+<tr><th>启动引导</th><td>等初始化完成，选「导入本地截图」或「截取游戏窗口」。核对缩放比例、六张牌、备战十格和资金数字。资金框要留够两位数的宽度，避开左侧菱形与边框。</td></tr>
+<tr><th>买卖策略</th><td>随包启用诗怀雅和摆渡人，均设精锐后再卖，奖励自动出售，旧牌保护开启。低于 20 转经济，高于 90 转叠层，两者之间保持当前组，初次从叠层开始。</td></tr>
+<tr><th>操作设置</th><td>默认手动档，开启快速拖币。经济组日常不逐格点开，切组时集中复核。确认好设置再按 F8 开始，F9 停止。</td></tr>
+</tbody></table></div>
+<p class="note"><b>仍需实机核对。</b> 完整录像只覆盖 90% 游戏 UI。100% 仅有真实商店局部，4K 采用缩放图验证。检测一致性无法代表实机交易成功率。本轮没有重训 YOLO。</p>
+<div class="navlinks"><a href="从零开始配置.html">从零开始配置</a><a href="新版使用说明.md">使用说明</a><a href="实测报告.md">完整实测报告</a><a href="TODO.md">验收清单</a></div>
+</section>
+</details></section>
+<footer class="spread"><span>卫戍助手 v2.12.0　·　离线报告</span><a href="#top">返回顶部 ↑</a></footer></main></body></html>

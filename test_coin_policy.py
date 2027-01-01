@@ -176,6 +176,9 @@ class EconomicPurchases(unittest.TestCase):
         from test_catalog import CatalogTest,builtins
         f=CatalogTest()
         f.setUp()
+        # A cleared cell must have a visible, low-texture floor. Flat grey is
+        # indeterminate and is covered by the separate occlusion regression.
+        f.b.normal[542:669,786:1372]=[202,185,171]
         self.visible_coins(f.b,builtins()[-1].rgb)
         f.b.coins=set(range(5))
         self.assertTrue(f.e._use_equipment_coins(f.cfg,builtins(),700,685,Mock(),economy=True))

@@ -75,25 +75,47 @@ def current(paths):
     return {p.stem:i for i,p in enumerate(map(Path,paths)) if p.parent.name=='叠层干员' and p.stem in NAMES}
 
 
+def manual_names(app):
+    """The preset picker must never toggle or duplicate a manual entry."""
+    import materials
+    import shop_import
+    existing = current(app.template_paths)
+    claimed = shop_import.roster_names(app)
+    return {n for n in NAMES if n not in existing and materials.name_key(n) in claimed}
+
+
 def apply(app,chosen,elite,coins):
     existing=current(app.template_paths)
+    conflicts=manual_names(app).intersection(chosen)
+    if conflicts:
+        names='、'.join(n for n in NAMES if n in conflicts)
+        raise ValueError(f'名单中已有{names}，请在「干员与装备」中调整原条目，未重复添加。')
     new={n:install(n,app.templates_dir) for n in NAMES if n in chosen and n not in existing}
-    for name,idx in existing.items():
-        app.template_enabled[idx]=name in chosen
-    for name,(card,body) in new.items():
-        app.template_paths.append(card)
-        app.template_enabled.append(True)
-        app.template_names.append(name)
-        app.template_kind.append('operator')
-        app.template_bodies.append(str(body))
-        app.template_auto_sell.append(False)
-        app.template_elite_sell.append(bool(elite))
-        app.template_use_coins.append(bool(elite and coins))
-        app.template_min_funds.append(0)
-        app.template_roles.append("stack")
+    previous=[(items,items.copy()) for items in (
+        app.template_paths,app.template_enabled,app.template_names,app.template_kind,
+        app.template_bodies,app.template_auto_sell,app.template_elite_sell,
+        app.template_use_coins,app.template_min_funds,app.template_roles)]
+    try:
+        for name,idx in existing.items():
+            app.template_enabled[idx]=name in chosen
+        for name,(card,body) in new.items():
+            app.template_paths.append(card)
+            app.template_enabled.append(True)
+            app.template_names.append(name)
+            app.template_kind.append('operator')
+            app.template_bodies.append(str(body))
+            app.template_auto_sell.append(False)
+            app.template_elite_sell.append(bool(elite))
+            app.template_use_coins.append(bool(elite and coins))
+            app.template_min_funds.append(0)
+            app.template_roles.append("stack")
+        if not app._save_config_silent():
+            raise ValueError('设置未能写入磁盘，请检查当前配置与目录权限。')
+    except Exception:
+        for items,old in previous:
+            items[:]=old
+        raise
     app._refresh_template_tree()
-    if not app._save_config_silent():
-        raise ValueError('设置未能写入磁盘，请检查当前配置与目录权限。')
     app._log('已启用叠层预设 '+('、'.join(n for n in NAMES if n in chosen) or '无'))
 
 

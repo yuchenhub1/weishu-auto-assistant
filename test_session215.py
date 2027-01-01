@@ -13,6 +13,18 @@ import test_reward
 from test_flow import snapshot,selection_panel
 from test_v212 import Shop,settings
 
+def full_observation(api,grab,cfg):
+    """The accelerated sale path checks the actual bench and shop in one frame."""
+    w,h=api.layout.size
+    rgb=np.zeros((h,w,3),np.uint8)
+    shop=(cfg.region_left+api.layout.origin[0],cfg.region_top+api.layout.origin[1],
+          cfg.region_width,cfg.region_height)
+    for box in (api.layout.bounds(),shop):
+        left,top,bw,bh=box
+        x,y=left-api.layout.origin[0],top-api.layout.origin[1]
+        rgb[y:y+bh,x:x+bw]=grab(box)
+    return rgb
+
 class SessionTests(unittest.TestCase):
     def setUp(self):
         self.cfg=settings()
@@ -53,6 +65,8 @@ class SessionTests(unittest.TestCase):
         def data():
             return merged if len(api.clicks)<2 or api.keys else {**merged,4:4}
         def grab(box):
+            if box==(*api.layout.origin,*api.layout.size):
+                return full_observation(api,grab,case.cfg)
             if box==api.layout.bounds():
                 raw=test_reward.scene(data())
                 return selection_panel(raw) if len(api.clicks)==3 and not api.keys else raw
@@ -190,6 +204,8 @@ class SessionTests(unittest.TestCase):
             return [{1:1,3:2,4:3},{1:1,3:2},{1:1},{}][k]
         def grab(box):
             n,k=len(api.clicks),len(api.keys)
+            if box==(*api.layout.origin,*api.layout.size):
+                return full_observation(api,grab,case.cfg)
             if box==api.layout.bounds():
                 raw=test_reward.scene(data())
                 return selection_panel(raw) if n==7+k else raw

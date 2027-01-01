@@ -33,7 +33,7 @@ class RegionEditor(tk.Toplevel):
         head.pack(fill="x")
         tk.Label(head,text="游戏区域标定",font=("Microsoft YaHei UI",14,"bold"),
                  bg="#102338",fg="white").pack(side="left",padx=16,pady=9)
-        text=("手动校正" if scores is None else f"YOLO 检出 {sum(s is not None for s in scores)} / 5")
+        text=("手动校正" if scores is None else f"自动定位 {sum(r is not None for r in rects)} / 5")
         tk.Label(head,text=f"{text}     ·     {self.w} × {self.h}     ·     客户区坐标",
                  bg="#102338",fg="#9cc4e6",font=("Microsoft YaHei UI",10)).pack(side="right",padx=16)
         tabs=tk.Frame(self,bg=BG)
@@ -92,7 +92,7 @@ class RegionEditor(tk.Toplevel):
 
     def button(self,parent,text,cmd,primary=False):
         tk.Button(parent,text=text,command=cmd,padx=12,pady=5,relief="flat",cursor="hand2",
-                  bg="#195fd1" if primary else "#dfe9f5",fg="white" if primary else INK,
+                  bg="#00776f" if primary else "#dfe9f5",fg="white" if primary else INK,
                   font=("Microsoft YaHei UI",10)).pack(side="right" if primary else "left",padx=3)
 
     def paint(self):
@@ -101,7 +101,7 @@ class RegionEditor(tk.Toplevel):
         for i in [j for j in range(5) if j!=self.active]+[self.active]:
             rect=self.rects[i]
             note="待补画" if not rect else "手动" if rect!=self.initial[i] else (
-                f"{self.scores[i]:.0%}" if self.scores and self.scores[i] is not None else "已标定")
+                f"{self.scores[i]:.0%}" if self.scores and self.scores[i] is not None else "自动定位" if self.scores else "已标定")
             self.buttons[i].configure(text=f"{NAMES[i]}  {note}",
                   fg=INK if i==self.active else "#354861",bg=COLORS[i] if i==self.active else "#e1e9f4")
             if not rect: continue
@@ -130,7 +130,7 @@ class RegionEditor(tk.Toplevel):
              "框住横排五个装备槽，空槽也要保留。","框住黄色刷新按钮，白色十字为实际点击位置。",
              "资金区至少预留两位数字。请检查右侧放大图，排除菱形、边框和下方文字。"][self.active]
         self.tip.set("按住鼠标左键，从一个角拖到对角。" if self.drawing or not rect else tip)
-        self.info.set("点击上方区域名切换，拖动框内移动，拖动白色角点调整大小。")
+        self.info.set("待补画   "+NAMES[self.active]+"    ·    "+tip if not rect else "点击上方区域名切换，拖动框内移动，拖动白色角点调整大小。")
         if rect:
             l,t,r,b=rect
             if r<=l or b<=t: return
@@ -223,7 +223,7 @@ class RegionEditor(tk.Toplevel):
             l,t,r,b=rect
             if not (0<=l<=r-4<=self.w-4 and self.top<=t<=b-4<=self.h-4): raise ValueError
         except ValueError:
-            self.info.set("请检查两个对角点，或点击「重画当前区域」。")
+            self.info.set(NAMES[self.active]+"未完成。请拖动鼠标画出区域，或填写两个对角点。")
             return False
         if self.rects[self.active]!=rect:
             self.history.append(self.rects.copy())

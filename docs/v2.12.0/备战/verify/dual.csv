@@ -1,0 +1,15 @@
+﻿before,after,actual,status
+6797,7697,"(8, frozenset({8, 7}))",ok
+6857,7697,"(8, frozenset({8, 7}))",ok
+6917,7697,"(8, frozenset({8, 7}))",ok
+6977,7697,"(8, frozenset({8, 7}))",ok
+7037,7697,"(8, frozenset({8, 7}))",ok
+7097,7697,"(8, frozenset({8, 7}))",ok
+7157,7697,"(8, frozenset({8, 7}))",ok
+7217,7697,"(8, frozenset({8, 7}))",ok
+7277,7697,"(8, frozenset({8, 7}))",ok
+7337,7697,"(8, frozenset({8, 7}))",ok
+7397,7697,"(8, frozenset({8, 7}))",ok
+7457,7697,"(8, frozenset({8, 7}))",ok
+7517,7697,"(8, frozenset({8, 7}))",ok
+7577,7697,"(8, frozenset({8, 7}))",ok

@@ -2,11 +2,12 @@
 import tkinter as tk
 from tkinter import ttk,messagebox
 from fund_cycle import ROLES
+from tk_traces import watch_write
 
 class FundPicker(tk.Toplevel):
     def __init__(self,app):
         super().__init__(app.root)
-        self.title("资金切换")
+        self.title('资金切换与干员分组')
         self.transient(app.root)
         self.result=None
         self.bind('<Escape>',lambda e:self.destroy())
@@ -15,10 +16,13 @@ class FundPicker(tk.Toplevel):
         self.high=tk.StringVar(self,str(app.fund_high))
         self.roles=list(app.template_roles)
         self.app=app
-        box=ttk.Frame(self,padding=16)
+        box=ttk.Frame(self,padding=app.px(16))
         box.pack(fill='both',expand=True)
         ttk.Label(box,text="经济与叠层",font=('Microsoft YaHei UI',14,'bold')).pack(anchor='w')
-        self.switch=ttk.Checkbutton(box,text='按资金自动切换干员组，并清理余牌',variable=self.enabled)
+        self.switch=tk.Checkbutton(box,text='按资金自动切换干员组，并清理余牌',variable=self.enabled,
+               font=app.f_body_bold,bg='#f1f5f9',activebackground='#f1f5f9',indicatoron=False,
+               image=app.ui.switches[0],selectimage=app.ui.switches[1],compound='left',padx=app.px(5),
+               selectcolor='#f1f5f9',offrelief='flat',relief='flat',bd=0,cursor='hand2')
         self.switch.pack(anchor='w',pady=(8,6))
         settings=ttk.Frame(box)
         settings.pack(fill='x')
@@ -32,14 +36,14 @@ class FundPicker(tk.Toplevel):
         self.on_hint.pack(anchor='w',pady=(8,0))
         self.off_hint.pack(anchor='w',pady=(6,10))
         for var in (self.enabled,self.low,self.high):
-            var.trace_add('write',self.update_hints)
+            watch_write(self, var, self.update_hints)
         self.update_hints()
         table=ttk.Frame(box)
         table.pack(fill='both',expand=True)
-        self.tree=ttk.Treeview(table,columns=('card','on','role'),show='headings',height=7 if self.winfo_screenheight()>=850 else 5,selectmode='browse')
+        self.tree=ttk.Treeview(table,columns=('card','on','role'),show='headings',height=7 if self.winfo_screenheight()>=app.px(850) else 5,selectmode='browse')
         for col,title,width in [('card','已添加的干员',200),('on','是否启用',94),('role','分组',134)]:
             self.tree.heading(col,text=title)
-            self.tree.column(col,width=width,anchor='center')
+            self.tree.column(col,width=app.px(width),anchor='center')
         scroll=ttk.Scrollbar(table,orient='vertical',command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll.set)
         scroll.pack(side='right',fill='y')
@@ -54,12 +58,14 @@ class FundPicker(tk.Toplevel):
         ttk.Label(line,text="把选中卡片设为").pack(side='left')
         for role,label in ROLES.items():
             ttk.Button(line,text=label,command=lambda r=role:self.assign(r)).pack(side='left',padx=4)
-        ttk.Label(box,wraplength=458,foreground='#536678',justify='left',
+        ttk.Label(box,wraplength=app.px(510),foreground='#536678',justify='left',
             text="开启时每组至少启用一名干员，组内已启用的干员都要绑定本体。「不参与」的干员不购买也不清理。装备仍按原设置购买。").pack(anchor='w',pady=5)
         bottom=ttk.Frame(box)
         bottom.pack(fill='x',pady=(8,0))
-        ttk.Button(bottom,text='保存',command=self.save).pack(side='right')
+        ttk.Button(bottom,text='保存',style='Primary.TButton',command=self.save).pack(side='right')
         ttk.Button(bottom,text='取消',command=self.destroy).pack(side='right',padx=8)
+        self.update_idletasks()
+        self.geometry(f'+{max(0,(self.winfo_screenwidth()-self.winfo_reqwidth())//2)}+{max(0,(self.winfo_screenheight()-self.winfo_reqheight())//2-app.px(20))}')
         self.grab_set()
 
     def update_hints(self,*_):

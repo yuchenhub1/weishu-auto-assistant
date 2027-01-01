@@ -43,6 +43,16 @@ def _score(rgb, kind, x, y):
     return float(cv2.minMaxLoc(cv2.matchTemplate(plane, tpl, cv2.TM_CCOEFF_NORMED))[1])
 
 
+def _valid(rgb):
+    return (rgb.ndim == 3 and rgb.shape[2] == 3 and rgb.dtype == np.uint8
+            and rgb.shape[0] >= 270 and abs(rgb.shape[1]/rgb.shape[0] - 16/9) <= .025)
+
+
+def _drag_indicators(rgb):
+    return (_score(rgb, "trash", 1746, 852) >= .80,
+            _score(rgb, "name", 18, 302) >= .76)
+
+
 def check(rgb) -> tuple[bool, bool]:
     """Return (red drag-to-discard icon visible, left name reads 盟约之币).
 
@@ -50,12 +60,10 @@ def check(rgb) -> tuple[bool, bool]:
     Missing templates and unusable frames never confirm a drag or coin.
     """
     rgb = np.asarray(rgb)
-    if (rgb.ndim != 3 or rgb.shape[2] != 3 or rgb.dtype != np.uint8
-            or rgb.shape[0] < 270 or abs(rgb.shape[1]/rgb.shape[0] - 16/9) > .025):
+    if not _valid(rgb):
         return False, False
     try:
-        return (_score(rgb, "trash", 1746, 852) >= .80,
-                _score(rgb, "name", 18, 302) >= .76)
+        return _drag_indicators(rgb)
     except (OSError, ValueError, cv2.error):
         return False, False
 
@@ -79,6 +87,25 @@ def _destroy_button(rgb):
     r, g, b = cv2.split(patch)
     red = cv2.GaussianBlur(cv2.subtract(r, cv2.max(g, b)), (3, 3), 0)
     tpl = _destroy_template()
+    # The mask mean below cannot reach 80 if every pixel is darker.
+    if red.max() < 80:
+        return False
+    # A valid mask has mean red >= 80. Subtracting 45 with saturation
+    # leaves at least 35 per masked pixel on average. A surrounding
+    # rectangle can only increase that sum, including at the edges.
+    th, tw = tpl.shape
+    minimum = 35 * cv2.countNonZero(cv2.compare(tpl, 100, cv2.CMP_GT))
+    signal = cv2.subtract(red, 45)
+    # A top-left location (x, y) fits inside the expanded rectangle
+    # beginning at (floor(x / 8) * 8, floor(y / 8) * 8). Include the
+    # final partial groups against the right and bottom with zero padding.
+    integral = cv2.integral(cv2.copyMakeBorder(signal, 0, 7, 0, 7, cv2.BORDER_CONSTANT),
+                            sdepth=cv2.CV_32S)
+    a, b = th + 7, tw + 7
+    total = (integral[a::8, b::8] - integral[:-a:8, b::8]
+             - integral[a::8, :-b:8] + integral[:-a:8, :-b:8])
+    if int(total.max()) < minimum:
+        return False
     scores = cv2.matchTemplate(red, tpl, cv2.TM_CCOEFF_NORMED)
     _, score, _, (x, y) = cv2.minMaxLoc(scores)
     if score < .80:
@@ -87,19 +114,30 @@ def _destroy_button(rgb):
     return float(match[tpl > 100].mean()) >= 80.
 
 
+def interaction(rgb) -> tuple[bool, bool, bool]:
+    """Read drag target, single-click destroy button and coin name once.
+
+    Input guards must distinguish an unreadable frame from a clear shop.
+    A drag target always vetoes the single-click button.
+    """
+    rgb = np.asarray(rgb)
+    if not _valid(rgb):
+        raise RuntimeError("装备反馈画面无效，已取消操作。")
+    try:
+        trash, coin = _drag_indicators(rgb)
+        return trash, not trash and _destroy_button(rgb), coin
+    except (OSError, ValueError, cv2.error) as exc:
+        raise RuntimeError("无法识别装备反馈，已取消操作。") from exc
+
+
 def clicked(rgb) -> tuple[bool, bool]:
     """Return (center destroy button visible, name reads coin).
 
     The same left name is also visible while dragging. Require both flags
     when confirming a single click. A trash target vetoes the button flag.
     """
-    rgb = np.asarray(rgb)
-    if (rgb.ndim != 3 or rgb.shape[2] != 3 or rgb.dtype != np.uint8
-            or rgb.shape[0] < 270 or abs(rgb.shape[1]/rgb.shape[0] - 16/9) > .025):
-        return False, False
     try:
-        coin = _score(rgb, "name", 18, 302) >= .76
-        trash = _score(rgb, "trash", 1746, 852) >= .80
-        return not trash and _destroy_button(rgb), coin
-    except (OSError, ValueError, cv2.error):
+        _, destroy, coin = interaction(rgb)
+        return destroy, coin
+    except RuntimeError:
         return False, False

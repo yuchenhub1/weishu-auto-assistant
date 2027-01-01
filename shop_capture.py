@@ -1,8 +1,10 @@
 """Window-bounded RGB captures for the frequent shop observations on Windows."""
+import atexit
 import ctypes as ct
 from ctypes import wintypes as wt
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 import struct
+import threading
 
 import cv2
 import numpy as np
@@ -37,6 +39,9 @@ def surface(source, width, height):
     dc = _MemoryDC(source)
     if not dc:
         raise ct.WinError(ct.get_last_error())
+    # Hold references until the owning thread releases its last cached DIB.
+    # During interpreter shutdown module globals may already be cleared.
+    select,delete,delete_dc=_Select,_Delete,_DeleteDC
     bitmap = previous = None
     try:
         header = struct.pack('<IiiHHIIiiII', 40, width, -height, 1, 32, 0, 0, 0, 0, 0, 0)
@@ -51,28 +56,84 @@ def surface(source, width, height):
         yield dc, np.ctypeslib.as_array(array).reshape(height, width, 4)
     finally:
         if previous:
-            _Select(dc, previous)
+            select(dc, previous)
         if bitmap:
-            _Delete(bitmap)
-        _DeleteDC(dc)
+            delete(bitmap)
+        delete_dc(dc)
 
 
-def copy_rect(source, rect):
+def _region(rect):
     x, y, width, height = map(int, rect)
     if width <= 0 or height <= 0 or width*height > 33554432:
         raise ValueError('游戏截图区域无效。')
+    return x, y, width, height
+
+
+def _copy(source, x, y, dc, pixels):
+    height, width = pixels.shape[:2]
+    if not _Copy(dc, 0, 0, width, height, source, x, y, 0x00CC0020) or not _Flush():
+        raise ct.WinError(ct.get_last_error())
+    # Always own fresh RGB storage. Frames used for stability and OCR must
+    # survive the following BitBlt, resizing, or disposal of the scratch DIB.
+    return cv2.cvtColor(pixels, cv2.COLOR_BGRA2RGB)
+
+
+def copy_rect(source, rect):
+    x, y, width, height = _region(rect)
     with surface(source, width, height) as (dc, pixels):
-        if not _Copy(dc, 0, 0, width, height, source, x, y, 0x00CC0020) or not _Flush():
-            raise ct.WinError(ct.get_last_error())
-        # cvtColor owns the returned RGB memory, independent of the GDI surface.
-        return cv2.cvtColor(pixels, cv2.COLOR_BGRA2RGB)
+        return _copy(source, x, y, dc, pixels)
+
+
+_local = threading.local()
+_MAX_BUFFER_PIXELS = 12 * 1024 * 1024  # 48 MiB across the two 32-bit DIBs
+
+
+def release_captures():
+    """Close scratch DIBs on their owning thread. Never cache a screen DC."""
+    buffers = getattr(_local, 'buffers', None)
+    if buffers:
+        while buffers:
+            stack, _ = buffers.popitem()[1]
+            stack.close()
+
+
+# Engine.run cleans up on the worker. UI-only captures stay on the main thread.
+atexit.register(release_captures)
+
+
+def _capture_rect(source, rect):
+    x, y, width, height = _region(rect)
+    key = width, height
+    if not hasattr(_local, 'buffers'):
+        _local.buffers = {}
+    buffers = _local.buffers
+    try:
+        if key not in buffers:
+            # At most the full client and one shop rectangle. Evict on size
+            # changes and bound memory even for unusually large displays.
+            while buffers and (len(buffers) >= 2 or
+                               width*height + sum(w*h for w,h in buffers) > _MAX_BUFFER_PIXELS):
+                stack, _ = buffers.pop(next(iter(buffers)))
+                stack.close()
+            if width*height > _MAX_BUFFER_PIXELS:
+                return copy_rect(source, rect)
+            stack = ExitStack()
+            pair = stack.enter_context(surface(source, width, height))
+            buffers[key] = stack, pair
+        return _copy(source, x, y, *buffers[key][1])
+    except Exception:
+        # The caller may switch to a fallback backend on any GDI error.
+        release_captures()
+        raise
 
 
 def capture(rect):
     source = _GetDC(None)
     if not source:
-        raise ct.WinError(ct.get_last_error())
+        error = ct.get_last_error()
+        release_captures()
+        raise ct.WinError(error)
     try:
-        return copy_rect(source, rect)
+        return _capture_rect(source, rect)
     finally:
         _ReleaseDC(None, source)

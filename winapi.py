@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.wintypes as wt
+import copy
 import os
 import threading
 import time
@@ -141,7 +142,7 @@ def _mouse_input(flags: int) -> _INPUT:
     return inp
 
 
-def _send_mouse_move_absolute(x: int, y: int) -> None:
+def _send_mouse_move_absolute(x: int, y: int, guard: Optional[Callable[[], None]] = None) -> None:
     """发送真正的绝对鼠标移动输入（而不只是 SetCursorPos 改位置）。
 
     鼠标按住拖拽时，游戏需要收到的是 MOUSEEVENTF_MOVE 输入事件才会更新
@@ -156,12 +157,30 @@ def _send_mouse_move_absolute(x: int, y: int) -> None:
     inp = _mouse_input(flags)
     inp.mi.dx = nx
     inp.mi.dy = ny
+    if guard:
+        guard()
     sent = user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(_INPUT))
     if sent != 1:
+        if guard:
+            guard()
         user32.mouse_event(flags, nx, ny, 0, 0)
 
 
-def send_left_click(x: int, y: int, hold_ms: float = 12.0, settle_ms: float = 4.0) -> None:
+def _send_button(flag: int, guard: Optional[Callable[[], None]] = None) -> None:
+    # 抬起操作要检查自己的返回值，不能沿用按下操作的结果。
+    event = _mouse_input(flag)
+    try:
+        sent = user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(_INPUT))
+    except OSError:
+        sent = 0
+    if sent != 1:
+        if guard:
+            guard()
+        user32.mouse_event(flag, 0, 0, 0, 0)
+
+
+def send_left_click(x: int, y: int, hold_ms: float = 12.0, settle_ms: float = 4.0,
+                    *, guard: Optional[Callable[[], None]] = None) -> None:
     """把鼠标移到 (x, y) 并按一次鼠标左键。
 
     对按键间隔很敏感的游戏，先 SetCursorPos 等几毫秒再把 down/up 交给
@@ -169,82 +188,176 @@ def send_left_click(x: int, y: int, hold_ms: float = 12.0, settle_ms: float = 4.
     """
     x = int(round(x))
     y = int(round(y))
-    user32.SetCursorPos(x, y)
+    if guard:
+        if is_key_down(0x01):
+            raise RuntimeError("鼠标左键已被按住，已取消单击。")
+        guard()
+    if not user32.SetCursorPos(x, y):
+        raise RuntimeError("无法移动鼠标，已取消单击。")
     if settle_ms > 0:
         time.sleep(settle_ms / 1000.0)
-    down = _mouse_input(MOUSEEVENTF_LEFTDOWN)
-    up = _mouse_input(MOUSEEVENTF_LEFTUP)
-    sent = user32.SendInput(1, ctypes.byref(down), ctypes.sizeof(_INPUT))
-    if sent != 1:
-        # 极少数情况下 SendInput 被桌面安全策略拦截；退回到旧接口再试一次。
-        user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
-    if hold_ms > 0:
-        time.sleep(hold_ms / 1000.0)
-    user32.SendInput(1, ctypes.byref(up), ctypes.sizeof(_INPUT))
-    if sent != 1:
-        user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+    if guard:
+        pt = wt.POINT()
+        if not user32.GetCursorPos(ctypes.byref(pt)) or max(abs(pt.x - x), abs(pt.y - y)) > 3:
+            raise RuntimeError("鼠标偏离预期位置，已取消单击。")
+        if is_key_down(0x01):
+            raise RuntimeError("鼠标左键已被按住，已取消单击。")
+        guard()
+    try:
+        _send_button(MOUSEEVENTF_LEFTDOWN, guard)
+        if hold_ms > 0:
+            time.sleep(hold_ms / 1000.0)
+    finally:
+        _send_button(MOUSEEVENTF_LEFTUP)
+
+
+def _drag_bounds(hwnd: int) -> Optional[tuple[int, int, int, int]]:
+    """只查已锁定的句柄，避免每一步都按标题枚举整个桌面。"""
+    pt, rect = wt.POINT(), wt.RECT()
+    if (not hwnd or user32.GetForegroundWindow() != hwnd or user32.IsIconic(hwnd)
+            or not user32.ClientToScreen(hwnd, ctypes.byref(pt))
+            or not user32.GetClientRect(hwnd, ctypes.byref(rect))):
+        return None
+    return pt.x, pt.y, pt.x + rect.right, pt.y + rect.bottom
 
 
 def send_left_drag(x1: int, y1: int, x2: int, y2: int, hold_ms: float = 120.0,
                    steps: int = 12, step_ms: float = 20.0, settle_ms: float = 60.0,
                    adjust_target: Optional[Callable[[], tuple[int, int]]] = None,
-                   release_hold_ms: float = 150.0) -> None:
+                   release_hold_ms: float = 150.0, *,
+                   stop_event: Optional[threading.Event] = None,
+                   target_window: Optional[str] = None,
+                   expected_client: Optional[tuple[int, int, int, int]] = None,
+                   expected_owner: Optional[tuple[int, int]] = None,
+                   fast_adjust: bool = False, guided_adjust: bool = False) -> None:
     """按住左键从 (x1,y1) 拖到 (x2,y2) 再松开。
 
-    给“把装备槽里的金币拖到干员身上”用。按下后先停一下让游戏进入拖拽状态，
-    然后分步移动（每步之间留时间），最后在目标处稍停再松开。
+    拖币在第一段结束时按放大后的画面重新定位，短距离修正后停留再松手。
+    只有开启 fast_adjust 的二次定位采用短路径，其他调用保持原有等待时间。
     """
     x1, y1, x2, y2 = int(round(x1)), int(round(y1)), int(round(x2)), int(round(y2))
     steps = max(1, int(steps))
-    user32.SetCursorPos(x1, y1)
-    # 不只改光标位置：真正发一个 MOVE 事件，让游戏先识别到“鼠标悬停在这个干员上”，
-    # 再按下左键。之前只等 4ms 就按下，偶尔会拖不起来（时好时坏）。
-    _send_mouse_move_absolute(x1, y1)
-    if settle_ms > 0:
-        time.sleep(settle_ms / 1000.0)
-    down = _mouse_input(MOUSEEVENTF_LEFTDOWN)
-    up = _mouse_input(MOUSEEVENTF_LEFTUP)
-    sent = user32.SendInput(1, ctypes.byref(down), ctypes.sizeof(_INPUT))
-    if sent != 1:
-        user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+    if stop_event is not None and stop_event.is_set():
+        raise InterruptedError("已停止，取消拖动。")
+    hwnd = expected_owner[0] if expected_owner else find_window(target_window) if target_window else None
+
+    def current_bounds():
+        if expected_owner and _window_pid(hwnd) != expected_owner[1]:
+            return None
+        return _drag_bounds(hwnd) if hwnd else None
+
+    bounds = current_bounds()
+    if (target_window is not None or expected_owner) and not bounds:
+        raise RuntimeError("游戏窗口不可用或失焦，已取消拖动。")
+    if expected_client is not None:
+        left, top, width, height = expected_client
+        if bounds != (left, top, left + width, top + height):
+            raise RuntimeError("识别后游戏窗口位置或尺寸已变化，已取消拖动。")
+
+    def guard_window():
+        if hwnd and current_bounds() != bounds:
+            raise RuntimeError("游戏窗口移动、尺寸变化或失焦，已取消拖动。")
+
+    def guard():
+        guard_window()
+        if stop_event is not None and stop_event.is_set():
+            raise InterruptedError("已停止，取消拖动。")
+
+    def check_point(x, y):
+        if bounds and not (bounds[0] <= x < bounds[2] and bounds[1] <= y < bounds[3]):
+            raise RuntimeError("拖动位置超出游戏窗口，已取消拖动。")
+
+    def check_cursor(x, y):
+        if hwnd:
+            pt = wt.POINT()
+            # 允许虚拟桌面归一化有少量舍入误差，拒绝被限位或手动移开的光标。
+            if not user32.GetCursorPos(ctypes.byref(pt)) or max(abs(pt.x - x), abs(pt.y - y)) > 3:
+                raise RuntimeError("鼠标偏离预期位置，已取消拖动。")
+
+    def pause(ms, x, y):
+        # 每段独立计时，检查和调度耗时只抵扣本段后续切片，绝不跨越鼠标动作。
+        remaining = round(ms * 1_000_000)
+        split = remaining > 15_000_000 and (hwnd or stop_event is not None)
+        if split:
+            deadline = time.perf_counter_ns() + remaining
+        while remaining > 0:
+            delay = min(remaining, 15_000_000) if split else remaining
+            time.sleep(delay / 1_000_000_000)
+            guard()
+            check_cursor(x, y)
+            if not split:
+                break
+            remaining = deadline - time.perf_counter_ns()
+
+    def move(ax, ay, bx, by, count):
+        for i in range(1, count + 1):
+            x = round(ax + (bx - ax) * i / count)
+            y = round(ay + (by - ay) * i / count)
+            _send_mouse_move_absolute(x, y, guard)
+            pause(step_ms, x, y)
+
+    check_point(x1, y1)
+    check_point(x2, y2)
+    if hwnd and is_key_down(0x01):
+        raise RuntimeError("鼠标左键已被按住，已取消拖动。")
+    guard()
+    if not user32.SetCursorPos(x1, y1):
+        raise RuntimeError("无法移动鼠标，已取消拖动。")
+    # 真正发出 MOVE 让游戏先识别起点悬停，再按下左键。
+    _send_mouse_move_absolute(x1, y1, guard)
+    pause(settle_ms, x1, y1)
+
+    def before_press():
+        nonlocal release_needed
+        # 首次 SendInput 明确失败后，只有备用按下仍合法才需要抬起。
+        release_needed = False
+        check_cursor(x1, y1)
+        if hwnd and is_key_down(0x01):
+            raise RuntimeError("鼠标左键已被按住，已取消拖动。")
+        guard()
+        release_needed = True
+
+    release_needed = False
+    before_press()
     try:
-        if hold_ms > 0:
-            time.sleep(hold_ms / 1000.0)
-        # 先把鼠标向拖动前算出的干员位置移动：真正开始“拖”之后，游戏才会
-        # 放大/平移现场。若在移动前就识别，画面还没变，会拿到旧落点。
-        for i in range(1, steps + 1):
-            x = int(round(x1 + (x2 - x1) * i / steps))
-            y = int(round(y1 + (y2 - y1) * i / steps))
-            _send_mouse_move_absolute(x, y)
-            if step_ms > 0:
-                time.sleep(step_ms / 1000.0)
+        _send_button(MOUSEEVENTF_LEFTDOWN, before_press)
+        pause(hold_ms, x1, y1)
+        move(x1, y1, x2, y2, steps)
         if adjust_target is not None:
-            # 画面已经放大后，重新算一次真正的落点，再把鼠标移过去。
+            guard()
+            check_cursor(x2, y2)
             nx, ny = adjust_target()
+            guard()
+            check_cursor(x2, y2)
             nx, ny = int(round(nx)), int(round(ny))
-            if nx != x2 or ny != y2:
-                for i in range(1, steps + 1):
-                    x = int(round(x2 + (nx - x2) * i / steps))
-                    y = int(round(y2 + (ny - y2) * i / steps))
-                    _send_mouse_move_absolute(x, y)
-                    if step_ms > 0:
-                        time.sleep(step_ms / 1000.0)
+            check_point(nx, ny)
+            short_path = fast_adjust and guided_adjust and expected_client is not None
+            if nx != x2 or ny != y2 or short_path:
+                count = min(steps, 4) if fast_adjust else steps
+                if short_path:
+                    # 仅同批后续金币按实际剩余距离细调，每轴约 32 像素一步
+                    # （以 1080p 为准）。偏移较大时仍保留完整的四步修正。
+                    stride = max(1, round(32 * expected_client[3] / 1080))
+                    distance = max(abs(nx - x2), abs(ny - y2))
+                    count = max(1, min(count, (distance + stride - 1) // stride))
+                move(x2, y2, nx, ny, count)
             x2, y2 = nx, ny
-        if settle_ms > 0:
-            time.sleep(settle_ms / 1000.0)
-        # 到目标后停一下，让游戏识别“悬停在干员身上”再松开。
-        if release_hold_ms > 0:
-            time.sleep(release_hold_ms / 1000.0)
+        if adjust_target is None or not fast_adjust:
+            pause(settle_ms, x2, y2)
+        pause(release_hold_ms, x2, y2)
+        check_cursor(x2, y2)
+        guard()
     except BaseException:
-        # 重新识别/移动过程中出错时，把鼠标移回金币起点再松开，取消这次拖拽，
-        # 避免松在错误的地方。
-        user32.SetCursorPos(x1, y1)
+        # 窗口保持原位时退回起点。已切到其他窗口时只能松手，不能再移动。
+        if release_needed:
+            try:
+                _send_mouse_move_absolute(x1, y1, guard_window)
+            except RuntimeError:
+                pass  # 切窗或移动后禁止回拖，保留原始中止原因。
         raise
     finally:
-        # 即使取景/重新识别出错，也必须松开左键，不能把鼠标按在金币上。
-        user32.SendInput(1, ctypes.byref(up), ctypes.sizeof(_INPUT))
-        if sent != 1:
-            user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+        if release_needed:
+            _send_button(MOUSEEVENTF_LEFTUP)
 
 
 def _keyboard_input(vk: int, keyup: bool = False) -> _INPUT:
@@ -261,22 +374,36 @@ def _keyboard_input(vk: int, keyup: bool = False) -> _INPUT:
     return inp
 
 
-def send_key_tap(vk: int, hold_ms: float = 60.0) -> None:
+def send_key_tap(vk: int, hold_ms: float = 60.0,
+                 *, guard: Optional[Callable[[], None]] = None) -> None:
     """用 SendInput 发送一个普通按键（按下 -> 等待 -> 抬起）。
 
-    用于游戏里选中干员后按 X 出售。没有对文本输入框做保护；
-    调用方需要自己确认当前前台窗口。
+    选中干员后按 X 出售。提供 guard 时，在发送按下事件前复核运行状态。
     """
-    down = _keyboard_input(int(vk), False)
-    up = _keyboard_input(int(vk), True)
-    sent = user32.SendInput(1, ctypes.byref(down), ctypes.sizeof(_INPUT))
-    if sent != 1:
-        user32.keybd_event(int(vk), 0, 0, 0)
-    if hold_ms > 0:
-        time.sleep(hold_ms / 1000.0)
-    sent = user32.SendInput(1, ctypes.byref(up), ctypes.sizeof(_INPUT))
-    if sent != 1:
-        user32.keybd_event(int(vk), 0, KEYEVENTF_KEYUP, 0)
+    vk = int(vk)
+    if is_key_down(vk):
+        raise RuntimeError("出售键已被按住，已取消按键。")
+    down = _keyboard_input(vk)
+    up = _keyboard_input(vk, True)
+
+    def send(event):
+        try:
+            sent = user32.SendInput(1, ctypes.byref(event), ctypes.sizeof(_INPUT))
+        except OSError:
+            sent = 0
+        if sent != 1:
+            if guard and not event.ki.dwFlags:
+                guard()
+            user32.keybd_event(vk, 0, event.ki.dwFlags, 0)
+
+    if guard:
+        guard()
+    try:
+        send(down)
+        if hold_ms > 0:
+            time.sleep(hold_ms / 1000.0)
+    finally:
+        send(up)
 
 
 # ---------------------------------------------------------------------------
@@ -296,6 +423,8 @@ user32.IsIconic.argtypes = (wt.HWND,)
 user32.IsIconic.restype = wt.BOOL
 user32.ClientToScreen.argtypes = (wt.HWND, ctypes.POINTER(wt.POINT))
 user32.ClientToScreen.restype = wt.BOOL
+user32.GetClientRect.argtypes = (wt.HWND, ctypes.POINTER(wt.RECT))
+user32.GetClientRect.restype = wt.BOOL
 user32.GetWindowThreadProcessId.argtypes = (wt.HWND, ctypes.POINTER(wt.DWORD))
 user32.GetWindowThreadProcessId.restype = wt.DWORD
 
@@ -360,7 +489,10 @@ def find_window(title_substring: str) -> Optional[int]:
 
 def get_client_origin(title_substring: str) -> Optional[tuple[int, int]]:
     """目标窗口客户区左上角的屏幕坐标；窗口不存在或最小化时返回 None。"""
-    hwnd = find_window(title_substring)
+    return _client_origin(find_window(title_substring))
+
+
+def _client_origin(hwnd: Optional[int]) -> Optional[tuple[int, int]]:
     if hwnd is None or user32.IsIconic(hwnd):
         return None
     pt = wt.POINT(0, 0)
@@ -371,7 +503,10 @@ def get_client_origin(title_substring: str) -> Optional[tuple[int, int]]:
 
 def get_client_size(title_substring: str) -> Optional[tuple[int, int]]:
     """目标窗口客户区的 (宽, 高)，物理像素；窗口不存在或最小化时返回 None。"""
-    hwnd = find_window(title_substring)
+    return _client_size(find_window(title_substring))
+
+
+def _client_size(hwnd: Optional[int]) -> Optional[tuple[int, int]]:
     if hwnd is None or user32.IsIconic(hwnd):
         return None
     rect = wt.RECT()
@@ -391,14 +526,16 @@ def get_foreground_title() -> str:
 
 
 def is_foreground(title_substring: str) -> bool:
-    wanted = (title_substring or "").strip().lower()
-    if not wanted:
-        return False
-    return wanted in get_foreground_title().lower()
+    # 与客户区定位使用同一标题优先级，拒绝浏览器标题等部分匹配的前台窗口。
+    hwnd = find_window(title_substring)
+    return bool(hwnd and hwnd == user32.GetForegroundWindow())
 
 
 def foreground_pid() -> int:
-    hwnd = user32.GetForegroundWindow()
+    return _window_pid(user32.GetForegroundWindow())
+
+
+def _window_pid(hwnd: Optional[int]) -> int:
     pid = wt.DWORD(0)
     if hwnd:
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
@@ -494,7 +631,8 @@ def vk_to_name(vk: int) -> str:
         return chr(vk)
     if vk in _VK_TO_NAME:
         return _VK_TO_NAME[vk]
-    return f"VK_{vk:02X}"
+    # 未命名的键统一写十进制。旧配置中带 A-F 的十六进制值仍可读取。
+    return f"VK_{vk}"
 
 
 def _token_to_vk(token: str) -> int:
@@ -532,7 +670,9 @@ def parse_hotkey(text: str) -> HotkeySpec:
         else:
             raise ValueError(f"不能识别的修饰键：{p}")
     vk = _token_to_vk(parts[-1])
-    if vk in (VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5):
+    if not 1 <= vk <= 254:
+        raise ValueError("热键的虚拟键码无效")
+    if any(vk in group for group in _MOD_VKS.values()):
         raise ValueError("热键的主键不能是修饰键")
     return HotkeySpec(vk=int(vk), mods=frozenset(mods))
 
@@ -580,58 +720,56 @@ class HotkeyMonitor(threading.Thread):
         self.dispatch = dispatch
         self._lock = threading.Lock()
         self._specs: dict[str, Optional[HotkeySpec]] = {"start": None, "stop": None}
-        self._stop = threading.Event()
+        self._stop_event = threading.Event()
+        self._skip_held = False
         self.enabled = True
         self.app_pid = os.getpid()
 
     def set_hotkeys(self, start_text: str, stop_text: str) -> tuple[HotkeySpec, HotkeySpec]:
         start = parse_hotkey(start_text)
         stop = parse_hotkey(stop_text)
+        if start == stop:
+            raise ValueError("开始和停止热键不能相同。")
         with self._lock:
             self._specs = {"start": start, "stop": stop}
+            self._skip_held = self.is_alive()
         return start, stop
 
     def stop(self) -> None:
-        self._stop.set()
-
-    @staticmethod
-    def _is_down(spec: HotkeySpec) -> bool:
-        if not is_key_down(spec.vk):
-            return False
-        for mod in spec.mods:
-            if not any(is_key_down(v) for v in _MOD_VKS[mod]):
-                return False
-        return True
+        self._stop_event.set()
 
     def run(self) -> None:
-        prev = {"start": False, "stop": False}
-        while not self._stop.wait(0.012):
-            if not self.enabled:
-                prev = {"start": False, "stop": False}
-                continue
+        held = set()
+        stop_key = None
+        while not self._stop_event.wait(0.012):
             with self._lock:
-                specs = dict(self._specs)
-            own_foreground = foreground_pid() == self.app_pid
-            for kind in ("start", "stop"):
-                spec = specs.get(kind)
-                if spec is None:
-                    prev[kind] = False
+                specs = self._specs
+                skip_held, self._skip_held = self._skip_held, False
+            # 主键只采样一次。松开 Ctrl 时仍按住 F8，不应再触发普通 F8。
+            keys = {s.vk for s in specs.values() if s is not None}
+            down = {vk for vk in keys if is_key_down(vk)}
+            pressed, held = down - held, down
+            # 已触发停止后，改变修饰键也不能在停止主键松开前再次启动。
+            if stop_key in down:
+                continue
+            stop_key = None
+            if skip_held or not self.enabled or not pressed:
+                continue
+            modifiers = current_modifiers()
+            for kind in ("stop", "start"):
+                spec = specs[kind]
+                if spec is None or spec.vk not in pressed or spec.mods != modifiers:
                     continue
+                # 在助手的输入框打字时，忽略普通字符键。
+                if not spec.mods and spec.vk < 0x70 and foreground_pid() == self.app_pid:
+                    continue
+                if kind == "stop":
+                    stop_key = spec.vk
                 try:
-                    down = self._is_down(spec)
+                    self.dispatch(kind)
                 except Exception:
-                    down = False
-                if down and not prev[kind]:
-                    # 本程序在前台时，不带修饰键的普通字符键（输入框里打字）不触发热键。
-                    # F1~F24 不受此限制。
-                    if own_foreground and not spec.mods and spec.vk < 0x70:
-                        pass
-                    else:
-                        try:
-                            self.dispatch(kind)
-                        except Exception:
-                            pass
-                prev[kind] = down
+                    pass
+                break
 
 
 # ---------------------------------------------------------------------------
@@ -642,33 +780,91 @@ class HotkeyMonitor(threading.Thread):
 class WindowsBackend:
     """Engine 实际使用的 Windows 后端。"""
 
+    _stop_event = _target_window = _owner = None
+    _expected_origin = _expected_size = None
+
+    def for_run(self, stop_event: threading.Event, target_window: Optional[str]):
+        """运行副本独享停止信号、窗口句柄和识别时的物理坐标。"""
+        bound = copy.copy(self)
+        bound._stop_event = stop_event
+        bound._target_window = target_window
+        bound._owner = bound._expected_origin = bound._expected_size = None
+        return bound
+
+    def _resolve(self, title):
+        if not self._target_window or title != self._target_window:
+            return find_window(title)
+        # 前台、几何、截图和输入共用首次定位的窗口，不能自动改绑同名窗口。
+        if self._owner is None:
+            hwnd = find_window(title)
+            pid = _window_pid(hwnd)
+            if not pid:
+                return None
+            self._owner = (hwnd, pid)
+        else:
+            hwnd, pid = self._owner
+            if _window_pid(hwnd) != pid:
+                return None
+        return hwnd
+
+    def _guard_input(self, point=None):
+        if self._target_window:
+            bounds = _drag_bounds(self._resolve(self._target_window))
+            if not bounds:
+                raise RuntimeError("游戏窗口不可用或失焦，已取消输入。")
+            left, top, right, bottom = bounds
+            origin, size = (left, top), (right-left, bottom-top)
+            if ((self._expected_origin and self._expected_origin != origin)
+                    or (self._expected_size and self._expected_size != size)):
+                raise RuntimeError("游戏窗口位置或尺寸已变化，已取消输入。")
+            self._expected_origin, self._expected_size = origin, size
+            if point and not (left <= point[0] < right and top <= point[1] < bottom):
+                raise RuntimeError("鼠标位置超出游戏窗口，已取消输入。")
+        if self._stop_event is not None and self._stop_event.is_set():
+            raise InterruptedError("已停止，取消输入。")
+
     def grab_shop(self, bbox):
         # Keep other workflows on their original backend. If a display driver
         # refuses direct rectangular capture, fall back to the original grab.
         if not getattr(self, '_shop_fallback', False):
+            self._guard_input()
             try:
                 import shop_capture
-                return shop_capture.capture(bbox)
+                frame = shop_capture.capture(bbox)
             except (OSError, ImportError, AttributeError):
                 self._shop_fallback = True
+            else:
+                self._guard_input()
+                return frame
         return self.grab(bbox)
 
     def grab(self, bbox: tuple[int, int, int, int]) -> np.ndarray:
         left, top, width, height = (int(v) for v in bbox)
+        self._guard_input()
         img = ImageGrab.grab(bbox=(left, top, left + width, top + height), all_screens=True)
+        self._guard_input()
         arr = np.asarray(img.convert("RGB"), dtype=np.uint8)
         return np.ascontiguousarray(arr)
 
     def click(self, x: int, y: int) -> None:
-        send_left_click(int(x), int(y))
+        send_left_click(int(x), int(y), guard=lambda: self._guard_input((x, y)))
 
     def drag(self, x1: int, y1: int, x2: int, y2: int, **options) -> None:
+        if self._stop_event is not None:
+            self._guard_input((x1,y1))
+            options.setdefault('stop_event', self._stop_event)
+            options.setdefault('target_window', self._target_window)
+            if self._owner:
+                options['expected_owner'] = self._owner
+                options.setdefault('expected_client', (*self._expected_origin, *self._expected_size))
         send_left_drag(int(x1), int(y1), int(x2), int(y2), **options)
 
     def key_tap(self, vk: int) -> None:
-        send_key_tap(int(vk))
+        self._guard_input()
+        send_key_tap(int(vk), guard=self._guard_input)
 
     def move_cursor(self, x: int, y: int) -> None:
+        self._guard_input((x,y))
         if not user32.SetCursorPos(int(x), int(y)):
             raise RuntimeError("鼠标未能移开，停止复核。")
 
@@ -676,10 +872,17 @@ class WindowsBackend:
         return get_cursor_pos()
 
     def client_origin(self, title_substring: str) -> Optional[tuple[int, int]]:
-        return get_client_origin(title_substring)
+        origin = _client_origin(self._resolve(title_substring))
+        if title_substring == self._target_window:
+            self._expected_origin = origin
+        return origin
 
     def client_size(self, title_substring: str) -> Optional[tuple[int, int]]:
-        return get_client_size(title_substring)
+        size = _client_size(self._resolve(title_substring))
+        if title_substring == self._target_window:
+            self._expected_size = size
+        return size
 
     def is_foreground(self, title_substring: str) -> bool:
-        return is_foreground(title_substring)
+        hwnd = self._resolve(title_substring)
+        return bool(hwnd and hwnd == user32.GetForegroundWindow())

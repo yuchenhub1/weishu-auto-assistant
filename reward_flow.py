@@ -8,6 +8,7 @@ from typing import Optional
 import numpy as np
 import cv2
 import reward_bench as bench
+from sale_identity import canonical
 
 
 @dataclass
@@ -40,6 +41,7 @@ class Episode:
     depth: int = 0
     nested_removed: set = field(default_factory=set)
     kept: bool = False
+    retained_descendant: bool = False
 
 
 ALL = frozenset(range(10))
@@ -48,7 +50,8 @@ ALL = frozenset(range(10))
 def without(frame, indices):
     from dataclasses import replace
     return replace(frame, occupied=frame.occupied - indices, empty=frame.empty | indices,
-                   hits={k:v for k,v in frame.hits.items() if k not in indices})
+                   hits={k:v for k,v in frame.hits.items() if k not in indices},
+                   reused=frame.reused - indices, _recovered=frame._recovered - indices)
 
 
 def promoted(before, after):
@@ -77,7 +80,14 @@ def promoted(before, after):
         hit=after.hits.get(i)
         if not hit or hit.id!=model or hit.votes<9:
             continue
-        if any(j!=i and h.id==model for j,h in after.hits.items()):
+        # A model ID identifies an appearance. Another skin of the same
+        # operator can veto a merge, but cannot supply one of the two votes.
+        name=canonical(hit.label)
+        if not name or any(canonical(before.hits[j].label)!=name for j in pair):
+            continue
+        if any(j not in pair and canonical(h.label)==name for j,h in before.hits.items()):
+            continue
+        if any(j!=i and (h.id==model or canonical(h.label)==name) for j,h in after.hits.items()):
             continue
         if not bench.same_units(without(before,pair),after):
             continue
@@ -155,9 +165,63 @@ def candidate(before, after):
     if new is not None:
         return new,False
     pair=promoted(before,after)
-    if pair:
+    if pair and pair[0] not in after.reused:
         return pair[0],True
     return None
+
+
+def recheck(before, current, check, change, *, require_name):
+    """Compare an independent capture to the stable reward candidate.
+
+    A weak name can justify another observation, never a selection. A changed
+    target, identity, or inventory instead terminates this attempt immediately.
+    """
+    # 不能把增量跟踪帧用作点击前的整排独立复核。三帧候选的目标本身也必须新识别。
+    if (change is None or check.reused or check.incomplete or change[0] in current.reused
+            or candidate(before, check) != change
+            or not bench.same_units(current, check)):
+        return "conflict"
+    index, _ = change
+    expected = current.hits.get(index)
+    actual = check.hits.get(index)
+    if expected and actual and actual.id != expected.id:
+        return "conflict"
+    if require_name:
+        from run_session import label
+        name = label(current, index)
+        if not name:
+            return "conflict"
+        confirmed = label(check, index)
+        if not confirmed:
+            return "retry"
+        if confirmed != name:
+            return "conflict"
+    elif expected and not actual:
+        return "conflict"
+    return "ok"
+
+
+def recheck_retained(current, settled, check, index):
+    """Verify a promotion after an explicitly protected descendant remains.
+
+    Replaying the original two-to-one diff is invalid when a protected reward
+    has filled one of the vacated slots. Check the entire latest ledger and
+    require the original promoted identity again on a new independent frame.
+    """
+    if (current.incomplete or index in current.reused or check.reused
+            or np.shares_memory(check.gray,settled.gray) or np.shares_memory(check.gray,current.gray)
+            or index not in settled.occupied or index not in current.occupied
+            or check.occupied | check.empty != ALL or not stable_pair(settled,check)):
+        return "conflict"
+    original=current.hits.get(index)
+    if not original or original.votes<9 or not canonical(original.label):
+        return "conflict"
+    for frame in (settled,check):
+        hit=frame.hits.get(index)
+        if hit and (hit.id!=original.id or canonical(hit.label)!=canonical(original.label)):
+            return "conflict"
+    fresh=check.hits.get(index)
+    return "ok" if fresh and fresh.votes>=9 else "retry"
 
 
 def explain(before, after):

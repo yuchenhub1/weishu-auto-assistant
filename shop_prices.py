@@ -30,6 +30,13 @@ def price(shot, center_x):
     rgb=cv2.resize(patch,(74,70),interpolation=cv2.INTER_LINEAR)
     green=np.ascontiguousarray(rgb[:,:,1])
     refs=_badges()
+    amount=_full_badge(green,refs)
+    if amount is not None or not 3.9<=w/h<=5.3:
+        return amount
+    return _lower_badge(green,refs)
+
+
+def _full_badge(green,refs):
     # First find the shared rim. Separate correlation inside the rim prevents a
     # similar border or missing digit from accidentally winning a price vote.
     rim=cv2.matchTemplate(green,refs[0],cv2.TM_CCOEFF_NORMED)
@@ -51,3 +58,35 @@ def price(shot, center_x):
     if cv2.matchTemplate(full,refs[digit],cv2.TM_CCOEFF_NORMED).max()<.70:
         return None
     return digit
+
+
+@lru_cache(maxsize=1)
+def _lower_rim():
+    # Background colour varies. Average only the common edge below the digit.
+    return np.rint(_badges()[:,31:].mean(axis=0)).astype(np.uint8)
+
+
+def _lower_badge(green,refs):
+    """Check a complete numeral even when a 100% shop crop cuts off the upper rim."""
+    # Restrict the second search to the lower rim at the original slot centre.
+    band = green[24:62,4:70]
+    _, rim, _, (x,y) = cv2.minMaxLoc(cv2.matchTemplate(band, _lower_rim(), cv2.TM_CCOEFF_NORMED))
+    if rim < .68:
+        return None
+    # The 22-pixel numeral sits just above this rim. Allow resampling to shift
+    # its origin one pixel vertically or two horizontally. Both correlations
+    # must pass at the same position within the resulting 3 x 5 score grids.
+    x += 4
+    y += 24 - 22
+    glyph = green[y-1:y+23,x+13:x+37]
+    votes = [cv2.matchTemplate(glyph, ref[9:31,15:35], cv2.TM_CCOEFF_NORMED)
+             for ref in refs]
+    scores = sorted((float(v.max()), digit) for digit, v in enumerate(votes))
+    score, digit = scores[-1]
+    minimum = max(.89, scores[-2][0] + .10)
+    # A free card always needs the ordinary, complete badge check.
+    if not digit or score < minimum:
+        return None
+    body = green[y-1:y+32,x-2:x+52]
+    lower = cv2.matchTemplate(body, refs[digit][9:], cv2.TM_CCOEFF_NORMED)
+    return digit if np.any((lower >= .89) & (votes[digit] >= minimum)) else None

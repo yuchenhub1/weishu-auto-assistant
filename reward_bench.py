@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from front_library import Match
+from front_library import Match, Library
+from concurrent.futures import ThreadPoolExecutor
+import os
+import threading
 import cv2
 import numpy as np
 
@@ -80,7 +83,8 @@ class Layout:
             r,b = self.point(x+w,y+h)
             tile = rgb[t-oy:b-oy,l-ox:r-ox]
             dst = DEFAULT_BOXES[i][0] - LEFT
-            row[:, dst:dst+121] = cv2.resize(tile, (121,HEIGHT), interpolation=cv2.INTER_AREA)
+            row[:, dst:dst+121] = (tile if tile.shape[:2] == (HEIGHT, 121) else
+                                   cv2.resize(tile, (121,HEIGHT), interpolation=cv2.INTER_AREA))
         return inspect(row[:, :WIDTH])
 
     def fits(self, bench):
@@ -89,6 +93,49 @@ class Layout:
         x, y, w, h = bench
         return all(x <= sx < x+w and y <= sy < y+h
                    for sx, sy in map(self.target, range(10)))
+
+
+_schedule = threading.local()
+
+
+def _fresh_work(jobs):
+    # This hint ONLY selects serial vs concurrent execution. A collision
+    # still recomputes every identity and every vote on the observed pixels.
+    hint = tuple((i,hash(tile.tobytes())) for i,tile in jobs.items())
+    previous = getattr(_schedule,'last',None)
+    _schedule.last = hint
+    return previous != hint
+
+
+def _worker_limit():
+    # Never configure OpenCV's global thread count from the live engine.
+    cpus = getattr(os, 'process_cpu_count', os.cpu_count)() or 1
+    return 4 if cpus >= 8 else 2 if cpus >= 4 else 1
+
+
+def _batch_match(library, tiles, workers, stopped):
+    """Only the built-in read-only index. No windows or input in worker threads."""
+    pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="bench-slot")
+    pending = []
+    results = {}
+    try:
+        for i,tile in tiles.items():
+            if stopped and stopped():
+                return None
+            if len(pending) == workers:
+                slot, ready = pending.pop(0)
+                results[slot] = ready.result()
+                if stopped and stopped():
+                    return None
+            pending.append((i,pool.submit(library.match,tile)))
+        for slot, ready in pending:
+            results[slot] = ready.result()
+            if stopped and stopped():
+                return None
+        return results
+    finally:
+        # An aborted or failed row cannot leak results into the next snapshot.
+        pool.shutdown(wait=True,cancel_futures=True)
 
 
 @dataclass
@@ -103,24 +150,58 @@ class Snapshot:
     textured: set[int] = field(default_factory=set)
 
     rgb: np.ndarray | None = None
+    # 旧格外观连续只能辅助跟踪，不是本帧独立匹配所得的姓名证据。
+    reused: frozenset[int] = frozenset()
+    incomplete: bool = False
+    _recovered: frozenset[int] = frozenset()
 
     def recognize(self, library, previous=None, stopped=None):
-        """补认等阶标被挡或较暗的本体。稳定的旧格可沿用身份，新增格始终独立匹配。"""
+        """仅跟踪稳定的旧格。新增、可能原位合成和无前帧的复核逐格重新匹配。"""
         if library is None:
             return self
+        # 对同一截图重跑时不能遗留上次的姓名或仅靠图库补认的占位。
+        self.occupied -= self._recovered
+        self._recovered = self.reused = frozenset()
+        self.hits = {}
+        self.incomplete = True
+        if previous is self or (previous and previous.incomplete):
+            previous = None
+        lost = previous.occupied - self.occupied if previous else ()
+        lost_ids = {previous.hits[j].id for j in lost if j in previous.hits}
+        workers = _worker_limit() if type(library) is Library else 1
+        jobs = {}
         for i in sorted(self.textured):
             if stopped and stopped():
                 return self
-            if (previous and i in previous.hits and i in self.occupied
-                    and appearance(previous, self, i, .84, .73)):
-                self.hits[i] = previous.hits[i]
-                continue
             x = DEFAULT_BOXES[i][0]-LEFT
-            hit = library.match(self.gray[:, x:x+121])
+            tile = self.gray[:, x:x+121]
+            if (previous and i in previous.occupied and i in previous.hits
+                    and i in self.occupied and previous.hits[i].id not in lost_ids
+                    and (np.array_equal(tile, previous.gray[:, x:x+121])
+                         or appearance(previous, self, i, .84, .73))):
+                self.hits[i] = previous.hits[i]
+                self.reused |= {i}
+                continue
+            jobs[i] = tile
+        if workers>1 and len(jobs)>=3 and _fresh_work(jobs):
+            found = _batch_match(library, jobs, min(workers,len(jobs)), stopped)
+            if found is None or (stopped and stopped()):
+                return self
+        else:
+            found = {}
+            for i,tile in jobs.items():
+                if stopped and stopped():
+                    return self
+                found[i] = library.match(tile)
+        for i,hit in found.items():
             if hit and (i in self.occupied or hit.votes >= 9):
                 self.hits[i] = hit
+                if i not in self.occupied:
+                    self._recovered |= {i}
                 self.occupied = self.occupied | {i}
                 self.empty = self.empty - {i}
+        self.hits = dict(sorted(self.hits.items()))
+        self.incomplete = False
         return self
 
     def identities(self):
@@ -148,10 +229,12 @@ def inspect(rgb: np.ndarray) -> Snapshot:
         x -= LEFT
         badge = gray[14:44, x-14:x+14]
         body = gray[58:159, x+11:x+66]
-        # 暗底、亮色罗马数字，以及本体的轮廓细节。沿横向求差以过滤木板横纹。
-        dark = np.mean(badge < 94)
+        # 左上角暗底与亮字仅辅助判断占位，不根据装备颜色判定精锐。
+        # 本体沿横向求差以过滤木板横纹。
+        dark = cv2.countNonZero(cv2.compare(badge, 94, cv2.CMP_LT)) / badge.size
         contrast = high[i] - low[i]
-        texture = np.mean(cv2.absdiff(body[:, 1:], body[:, :-1]) > 18)
+        delta = cv2.absdiff(body[:, 1:], body[:, :-1])
+        texture = cv2.countNonZero(cv2.compare(delta, 18, cv2.CMP_GT)) / delta.size
         if texture > .046:
             textured.add(i)
         if dark > .34 and contrast > 36:
@@ -169,13 +252,17 @@ def inspect(rgb: np.ndarray) -> Snapshot:
 def appearance(a,b,i,badge_limit=.75,body_limit=.55):
     badge = cv2.matchTemplate(b.badges[i], a.badges[i][3:-3, 3:-3],
                               cv2.TM_CCOEFF_NORMED)
+    if not badge.max() >= badge_limit:
+        return False
     body = cv2.matchTemplate(b.bodies[i], a.bodies[i][12:-12, 8:-8],
                              cv2.TM_CCOEFF_NORMED)
-    return badge.max() >= badge_limit and body.max() >= body_limit
+    return body.max() >= body_limit
 
 
 def same_units(a: Snapshot, b: Snapshot) -> bool:
     """检查原有等阶标和本体。允许待机时小幅上下左右移动。"""
+    if a.incomplete or b.incomplete:
+        return False
     for i in a.occupied:
         if i in a.hits and i in b.hits:
             if a.hits[i].id != b.hits[i].id:
@@ -192,7 +279,7 @@ def added(before: Snapshot, after: Snapshot) -> int | None:
     if len(new) != 1 or not before.occupied <= after.occupied:
         return None
     i = next(iter(new))
-    if (i not in before.empty or not same_units(before, after)
+    if (i in after.reused or i not in before.empty or not same_units(before, after)
             or not unresolved_static(before,after)):
         return None
     # 新干员已匹配到正面模型时，其他空位仅有光效变化不会否决。

@@ -32,7 +32,15 @@ def summary(engine):
     running=snap and snap.running
     phase='运行中' if running else ('上次运行' if snap else '尚未运行')
     funds=snap.funds if snap and snap.funds is not None else '—'
-    rate=f'{60*counts["刷新"]/snap.elapsed:.1f}' if snap and snap.elapsed>0 else '—'
+    metrics=getattr(engine,'metrics',None)
+    if metrics is None:
+        rate=f'{60*counts["刷新"]/snap.elapsed:.1f}' if snap and snap.elapsed>0 else '—'
+    else:
+        try:
+            data=metrics.snapshot()
+            rate=f'{data["refresh_per_min"]:.1f}' if data.get('elapsed') else '—'
+        except (AttributeError,KeyError,TypeError,ValueError,RuntimeError,OSError,OverflowError):
+            rate='—'
     action=getattr(session,'action','等待启动')
     if snap and not running:
         action=snap.last_error or snap.stop_reason or '已停止'
@@ -91,7 +99,7 @@ class Panel(tk.Toplevel):
         super().__init__(app.root)
         self.app=app
         self.title('运行统计与识别预览')
-        self.minsize(min(720,self.winfo_screenwidth()-32),min(515,self.winfo_screenheight()-80))
+        self.minsize(min(app.px(720),self.winfo_screenwidth()-32),min(app.px(515),self.winfo_screenheight()-80))
         self.timestamp=''
         self.configure(bg=BG,padx=14,pady=12)
         self.closed=Event()
@@ -127,7 +135,7 @@ class Panel(tk.Toplevel):
             self.labels[key]=label
         for key,title in [('action','操作状态'),('holding','备战持有'),('pacts','盟约进度')]:
             self.labels[key]=self._row(stats,title)
-        self._label(stats,'统计从本次启动开始，停止后保留到下次启动。',fg=MUTED,size=9).pack(anchor='w',pady=8)
+        self._label(stats,'统计保留到下次启动。刷新速率按有效时长计算，扣除等待前台的时间。',fg=MUTED,size=9).pack(anchor='w',pady=8)
         self.notice=self._label(debug,'切换到游戏后开始预览',fg=ACCENT,size=9)
         self.notice.pack(anchor='w',pady=(0,6))
         for key,title in PREVIEW:
@@ -147,7 +155,7 @@ class Panel(tk.Toplevel):
         line.pack(fill='x',pady=3)
         self._label(line,title,fg=MUTED,bold=True).pack(side='left',anchor='n',padx=(0,12))
         text=self._label(line,'—')
-        text.configure(wraplength=min(565,max(260,self.winfo_screenwidth()-210)))
+        text.configure(wraplength=min(self.app.px(565),max(260,self.winfo_screenwidth()-self.app.px(210))))
         text.pack(side='left',fill='x',expand=True)
         return text
 

@@ -52,7 +52,7 @@ class StrategyDialog(tk.Toplevel):
         super().__init__(app.root)
         self.app = app
         self.saved = False
-        self.title('刷牌策略')
+        self.title('盟约目标与策略')
         self.transient(app.root)
         self.bind('<Escape>', lambda _e: self.destroy())
         values = deepcopy(app.strategy)
@@ -62,20 +62,23 @@ class StrategyDialog(tk.Toplevel):
                        for key,default in [('reserve', 0), ('limit', 0), ('priority', '')]}
         self.fields.update({key: tk.BooleanVar(self, values.get(key, default))
                             for key,default in _FLAGS.items()})
-        box = ttk.Frame(self, padding=14)
+        box = ttk.Frame(self, padding=app.px(14))
         box.pack(fill='both', expand=True)
-        book = ttk.Notebook(box)
+        self.book = book = ttk.Notebook(box)
         book.pack(fill='both', expand=True)
-        goals, money, safety = [ttk.Frame(book, padding=12) for _ in range(3)]
+        goals, money, safety = [ttk.Frame(book, padding=app.px(12)) for _ in range(3)]
         for panel, tab in zip((goals, money, safety), ('盟约目标', '购买与刷新', '保护与恢复')):
             book.add(panel, text='  '+tab+'  ')
 
         def info(parent, text):
             ttk.Label(parent, text=text, foreground='#455e72', justify='left',
-                      wraplength=510).pack(anchor='w', fill='x', pady=(3,9))
+                      wraplength=app.px(540)).pack(anchor='w', fill='x', pady=(3,9))
 
         def check(parent, key, text):
-            ttk.Checkbutton(parent, text=text, variable=self.fields[key]).pack(anchor='w',pady=(4,0))
+            tk.Checkbutton(parent,text=text,variable=self.fields[key],font=app.f_body_bold,
+                           bg='#f1f5f9',activebackground='#f1f5f9',indicatoron=False,
+                           image=app.ui.switches[0],selectimage=app.ui.switches[1],compound='left',
+                           padx=app.px(5),selectcolor='#f1f5f9',offrelief='flat',relief='flat',bd=0,cursor='hand2').pack(anchor='w',pady=(app.px(6),0))
 
         info(goals, '填写希望达到的总层数（1 至 999）。留空或填 0 表示不指定。全部留空时，按原有名单购买。')
         grid = ttk.Frame(goals)
@@ -106,14 +109,14 @@ class StrategyDialog(tk.Toplevel):
 
         check(safety, 'initial', '确认启动时备战区内的目标干员都是普通牌')
         info(safety, '勾选后，已有目标计入普通牌数量，切换时可能被清仓。不勾选时不清仓旧牌。两种情况下，购买触发并核实的三合一都会继续领奖，精锐按卡片设置处理。已有精锐或不确定时请勿勾选。')
-        check(safety, 'recovery', '自动收起详情并展开商店')
-        info(safety, '识别到可恢复的界面时尝试返回商店。取消勾选后，由你手动处理这些界面。')
-        check(safety, 'samples', '在本机保留最近 50 次识别异常的局部截图')
+        check(safety, 'recovery', '自动返回商店，并复核可恢复的识别异常')
+        info(safety, '勾选后，尝试关闭详情和展开商店。空闲时若识别异常，用两张新图复核，单次运行最多尝试三轮。交易未确认时停止。不勾选则由你手动处理。')
+        check(safety, 'samples', '保存异常样本，漏买复查和交易回放在「本地工具」单独设置')
         info(safety, '截图仅用于排查识别问题，保存在本机。取消勾选后停止新增样本，已有文件保留。')
 
         actions = ttk.Frame(box)
         actions.pack(fill='x',pady=(12,0))
-        ttk.Button(actions, text='保存', command=self.save).pack(side='right')
+        ttk.Button(actions, text='保存', style='Primary.TButton', command=self.save).pack(side='right')
         ttk.Button(actions, text='取消', command=self.destroy).pack(side='right',padx=8)
         self.update_idletasks()
         x = max(0, (self.winfo_screenwidth()-self.winfo_reqwidth())//2)
@@ -137,9 +140,10 @@ class StrategyDialog(tk.Toplevel):
         self.destroy()
 
 
-def show(app):
+def show(app,protect=False):
     if app._is_busy_ui():
         return False
     dialog = StrategyDialog(app)
+    if protect:dialog.book.select(2)
     app.root.wait_window(dialog)
     return dialog.saved

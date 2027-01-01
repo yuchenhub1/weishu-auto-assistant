@@ -1,4 +1,5 @@
 {
+  "game_ui_mode": "auto",
   "click_x": null,
   "click_y": null,
   "click_interval_ms": 150,
@@ -41,6 +42,7 @@
   "coin_region_height": null,
   "coin_templates": [],
   "coin_match_threshold": 0.7,
+  "coin_fast_drag": true,
   "coin_drag_hold_ms": 120,
   "coin_drag_steps": 12,
   "coin_drag_step_ms": 20,
@@ -82,6 +84,10 @@
     "last_chance": false,
     "initial": false,
     "recovery": true,
-    "samples": true
+    "samples": true,
+    "speed_mode": "manual",
+    "replay": false,
+    "miss_tracking": true,
+    "protected_slots": []
   }
 }

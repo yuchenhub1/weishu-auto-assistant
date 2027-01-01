@@ -10,10 +10,34 @@ from PIL import Image, ImageTk
 from reward_bench import DEFAULT_BOXES, validate_boxes
 
 
+def _pointer_on_floor(frame, cx, cy):
+    """Reject a rendered cursor on a bare bench, never infer an empty slot."""
+    # Candidate coordinates and the pointer template share the 1080p reference.
+    # A badge, a silhouette, or feet at the bottom all veto the rejection.
+    x,y=round(cx-60.5),round(cy-90)
+    tile=frame[y:y+180,x:x+121]
+    if tile.shape[:2]!=(180,121):
+        return False
+    badge=cv2.cvtColor(tile[14:44,8:36],cv2.COLOR_RGB2GRAY)
+    if cv2.countNonZero(cv2.compare(badge,94,cv2.CMP_LT))>=badge.size*.15:
+        return False
+    gray=cv2.cvtColor(tile,cv2.COLOR_RGB2GRAY)
+    body=gray[55:152,23:97]
+    feet=gray[146:169,28:92]
+    if (cv2.countNonZero(cv2.compare(body,94,cv2.CMP_LT))>=body.size*.045
+            or cv2.countNonZero(cv2.compare(feet,94,cv2.CMP_LT))>=feet.size*.02):
+        return False
+    edges=cv2.absdiff(feet[:,1:],feet[:,:-1])
+    if cv2.countNonZero(cv2.compare(edges,18,cv2.CMP_GT))>=edges.size*.02:
+        return False
+    from shop_cursor import arrows
+    return any(0<=x<=72 and 20<=y<=110 for x,y in arrows(tile))
+
+
 def detect(rgb, model):
     """单类 YOLO，输出为每个 16px 网格的物体分数、中心偏移及宽高。"""
-    frame = cv2.resize(rgb, (1920,1080), interpolation=cv2.INTER_AREA)
-    net = cv2.dnn.readNetFromONNX(np.fromfile(Path(model), dtype=np.uint8))
+    from regions import onnx_forward
+    frame = rgb if rgb.shape[:2] == (1080,1920) else cv2.resize(rgb,(1920,1080),interpolation=cv2.INTER_AREA)
     rects, scores = [], []
     # 标准排布的干员中心恰好落在网格行边界，部分格又接近列边界。
     # 仅在标定时对同一帧再平移半格推理，映射回客户区后统一去重。
@@ -22,8 +46,7 @@ def detect(rgb, model):
         if shift:
             strip = cv2.copyMakeBorder(strip[:,:-shift],0,0,shift,0,cv2.BORDER_REPLICATE)
         scaled = cv2.resize(strip,(640,96),interpolation=cv2.INTER_AREA)
-        net.setInput(cv2.dnn.blobFromImage(scaled,1/255.,swapRB=True))
-        out = net.forward().reshape(5,6,40)
+        out = onnx_forward(model,scaled).reshape(5,6,40)
         obj, dx, dy = 1. / (1. + np.exp(-np.clip(out[:3], -30, 30)))
         for i,j in zip(*np.where(obj >= .55)):
             cx = 48*(j+float(dx[i,j]))-shift
@@ -38,7 +61,7 @@ def detect(rgb, model):
         cx,cy = x+w/2, y+h/2
         slot = round((cx-351.5)/121.25)
         if (0 <= slot < 10 and abs(cx-351.5-slot*121.25) < 42
-                and slot not in hits):
+                and slot not in hits and not _pointer_on_floor(frame,cx,cy)):
             hits[slot] = (cx,cy,scores[k])
     # 空位也必须保留。按可见干员的中心位置估计整排的偏移，避免个别检测框抖动。
     dx = dy = 0

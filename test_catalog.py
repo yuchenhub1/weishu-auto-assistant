@@ -31,6 +31,7 @@ class Sim:
         self.active=True
         self.stuck=False
 
+    def cursor_pos(self):return (120,190)
     def client_size(self,_):return (1920,1080)
     def client_origin(self,_):return (0,0)
     def is_foreground(self,_):return self.active
@@ -124,6 +125,21 @@ class CatalogTest(unittest.TestCase):
 
     def test_no_probe_during_routine_sale(self):
         self.assertTrue(self.e._use_equipment_coins(self.cfg,builtins(),700,685,Mock(),economy=True))
+        self.assertFalse(self.b.clicks or self.b.moves)
+
+    def test_corner_stops_probe_before_another_input(self):
+        self.b.coins={0,4}
+        self.b.cursor_pos=lambda: (0,0) if self.b.clicks else (120,190)
+        self.assertFalse(self.settle())
+        self.assertTrue(self.e._stop_event.is_set())
+        self.assertEqual(len(self.b.clicks),1)
+        self.assertFalse(self.b.moves)
+
+    def test_corner_stops_routine_drag_after_passive_read(self):
+        self.b.normal[580:636,931:987]=builtins()[-1].rgb
+        self.b.cursor_pos=lambda:(0,0)
+        self.assertFalse(self.e._use_equipment_coins(self.cfg,builtins(),700,685,Mock(),economy=True))
+        self.assertTrue(self.e._stop_event.is_set())
         self.assertFalse(self.b.clicks or self.b.moves)
 
     def test_two_occluded_coins_without_initial_hits(self):

@@ -78,11 +78,11 @@ class ShopRecovery(unittest.TestCase):
     def test_unchanged_refresh(self):
         with patch('shop_recovery.monotonic') as clock:
             for n in range(3):
-                clock.return_value=n*2
+                clock.return_value=n*5
                 self.assertTrue(self.ready())
                 self.rec.refreshed()
                 self.assertFalse(self.ready())
-            clock.return_value=6
+            clock.return_value=15
             with self.assertRaisesRegex(RuntimeError,'未变'):
                 self.ready()
 

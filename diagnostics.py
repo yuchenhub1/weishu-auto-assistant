@@ -5,6 +5,7 @@ import io
 import json
 import re
 import threading
+from contextlib import suppress
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
@@ -125,9 +126,22 @@ def _save(root, result, name):
         raise OSError("诊断目录将超过容量上限，请先移出部分旧记录")
     folder = root / name
     folder.mkdir(parents=True, exist_ok=False)
-    for file, data in files.items():
-        with (folder / file).open("xb") as output:
-            output.write(data)
+    created = []
+    try:
+        for file, data in files.items():
+            path = folder / file
+            with path.open("xb") as output:
+                created.append(path)
+                output.write(data)
+    except (OSError, ValueError):
+        # 仅清理本次独占新建的文件。清理失败时仍向界面报告原始写入错误。
+        with suppress(OSError):
+            if not (root.is_symlink() or root.is_junction() or folder.is_symlink() or folder.is_junction()):
+                for path in reversed(created):
+                    with suppress(OSError):
+                        path.unlink(missing_ok=True)
+                folder.rmdir()
+        raise
     result["path"] = str(folder)
 
 

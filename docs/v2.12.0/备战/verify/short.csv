@@ -1,0 +1,551 @@
+﻿source,frame_id,slot,expected,tag,status,label,votes,pose,occupied,empty,actual
+short,5417,1,山 · 乌云,stable,correct,山 · 乌云,23,3,1,0,山
+short,5417,2,老鲤 · 默认,stable,correct,老鲤 · 默认,45,3,1,0,老鲤
+short,5417,3,星源 · 默认,stable,correct,星源 · 默认,56,3,1,0,星源
+short,5417,4,云迹 · 默认,stable,correct,云迹 · 默认,55,3,1,0,云迹
+short,5417,5,,stable,empty,,0,,0,1,
+short,5417,6,,stable,empty,,0,,0,1,
+short,5417,7,,stable,empty,,0,,0,1,
+short,5417,8,,stable,empty,,0,,0,1,
+short,5417,9,,stable,empty,,0,,0,1,
+short,5417,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,28,3,1,0,锡人
+short,5477,1,山 · 乌云,stable,correct,山 · 乌云,24,3,1,0,山
+short,5477,2,老鲤 · 默认,stable,correct,老鲤 · 默认,40,3,1,0,老鲤
+short,5477,3,星源 · 默认,stable,correct,星源 · 默认,32,3,1,0,星源
+short,5477,4,云迹 · 默认,stable,correct,云迹 · 默认,62,3,1,0,云迹
+short,5477,5,,stable,empty,,0,,0,1,
+short,5477,6,,stable,empty,,0,,0,1,
+short,5477,7,,stable,empty,,0,,0,1,
+short,5477,8,,stable,empty,,0,,0,1,
+short,5477,9,,stable,empty,,0,,0,1,
+short,5477,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,26,3,1,0,锡人
+short,5537,1,山 · 乌云,stable,correct,山 · 乌云,30,3,1,0,山
+short,5537,2,老鲤 · 默认,stable,correct,老鲤 · 默认,35,3,1,0,老鲤
+short,5537,3,星源 · 默认,stable,correct,星源 · 默认,56,3,1,0,星源
+short,5537,4,云迹 · 默认,stable,correct,云迹 · 默认,47,3,1,0,云迹
+short,5537,5,,stable,empty,,0,,0,1,
+short,5537,6,,stable,empty,,0,,0,1,
+short,5537,7,,stable,empty,,0,,0,1,
+short,5537,8,,stable,empty,,0,,0,1,
+short,5537,9,,stable,empty,,0,,0,1,
+short,5537,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,20,3,1,0,锡人
+short,5597,1,山 · 乌云,stable,correct,山 · 乌云,31,3,1,0,山
+short,5597,2,老鲤 · 默认,stable,correct,老鲤 · 默认,46,3,1,0,老鲤
+short,5597,3,星源 · 默认,stable,correct,星源 · 默认,42,3,1,0,星源
+short,5597,4,云迹 · 默认,stable,correct,云迹 · 默认,67,3,1,0,云迹
+short,5597,5,,stable,empty,,0,,0,1,
+short,5597,6,,stable,empty,,0,,0,1,
+short,5597,7,,stable,empty,,0,,0,1,
+short,5597,8,,stable,empty,,0,,0,1,
+short,5597,9,,stable,empty,,0,,0,1,
+short,5597,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,23,3,1,0,锡人
+short,5657,1,山 · 乌云,stable,correct,山 · 乌云,22,3,1,0,山
+short,5657,2,老鲤 · 默认,stable,correct,老鲤 · 默认,41,3,1,0,老鲤
+short,5657,3,星源 · 默认,stable,correct,星源 · 默认,57,3,1,0,星源
+short,5657,4,云迹 · 默认,stable,correct,云迹 · 默认,46,3,1,0,云迹
+short,5657,5,,stable,empty,,0,,0,1,
+short,5657,6,,stable,empty,,0,,0,1,
+short,5657,7,,stable,empty,,0,,0,1,
+short,5657,8,,stable,empty,,0,,0,1,
+short,5657,9,,stable,empty,,0,,0,1,
+short,5657,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,29,3,1,0,锡人
+short,5717,1,山 · 乌云,stable,correct,山 · 乌云,24,3,1,0,山
+short,5717,2,老鲤 · 默认,stable,correct,老鲤 · 默认,40,3,1,0,老鲤
+short,5717,3,星源 · 默认,stable,correct,星源 · 默认,39,3,1,0,星源
+short,5717,4,云迹 · 默认,stable,correct,云迹 · 默认,67,3,1,0,云迹
+short,5717,5,,stable,empty,,0,,0,1,
+short,5717,6,,stable,empty,,0,,0,1,
+short,5717,7,,stable,empty,,0,,0,1,
+short,5717,8,,stable,empty,,0,,0,1,
+short,5717,9,,stable,empty,,0,,0,1,
+short,5717,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,30,3,1,0,锡人
+short,5777,1,山 · 乌云,stable,correct,山 · 乌云,24,3,1,0,山
+short,5777,2,老鲤 · 默认,stable,correct,老鲤 · 默认,40,3,1,0,老鲤
+short,5777,3,星源 · 默认,stable,correct,星源 · 默认,51,3,1,0,星源
+short,5777,4,云迹 · 默认,stable,correct,云迹 · 默认,52,3,1,0,云迹
+short,5777,5,,stable,empty,,0,,0,1,
+short,5777,6,,stable,empty,,0,,0,1,
+short,5777,7,,stable,empty,,0,,0,1,
+short,5777,8,,stable,empty,,0,,0,1,
+short,5777,9,,stable,empty,,0,,0,1,
+short,5777,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,27,3,1,0,锡人
+short,5837,1,山 · 乌云,stable,correct,山 · 乌云,27,3,1,0,山
+short,5837,2,老鲤 · 默认,stable,correct,老鲤 · 默认,43,3,1,0,老鲤
+short,5837,3,星源 · 默认,stable,correct,星源 · 默认,40,3,1,0,星源
+short,5837,4,云迹 · 默认,stable,correct,云迹 · 默认,63,3,1,0,云迹
+short,5837,5,,stable,empty,,0,,0,1,
+short,5837,6,,stable,empty,,0,,0,1,
+short,5837,7,,stable,empty,,0,,0,1,
+short,5837,8,,stable,empty,,0,,0,1,
+short,5837,9,,stable,empty,,0,,0,1,
+short,5837,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,20,3,1,0,锡人
+short,5897,1,山 · 乌云,stable,correct,山 · 乌云,26,3,1,0,山
+short,5897,2,老鲤 · 默认,stable,correct,老鲤 · 默认,44,3,1,0,老鲤
+short,5897,3,星源 · 默认,stable,correct,星源 · 默认,51,3,1,0,星源
+short,5897,4,云迹 · 默认,stable,correct,云迹 · 默认,53,3,1,0,云迹
+short,5897,5,,stable,empty,,0,,0,1,
+short,5897,6,,stable,empty,,0,,0,1,
+short,5897,7,,stable,empty,,0,,0,1,
+short,5897,8,,stable,empty,,0,,0,1,
+short,5897,9,,stable,empty,,0,,0,1,
+short,5897,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,26,3,1,0,锡人
+short,5957,1,山 · 乌云,stable,correct,山 · 乌云,22,3,1,0,山
+short,5957,2,老鲤 · 默认,stable,correct,老鲤 · 默认,42,3,1,0,老鲤
+short,5957,3,星源 · 默认,stable,correct,星源 · 默认,38,3,1,0,星源
+short,5957,4,云迹 · 默认,stable,correct,云迹 · 默认,68,3,1,0,云迹
+short,5957,5,,stable,empty,,0,,0,1,
+short,5957,6,,stable,empty,,0,,0,1,
+short,5957,7,,stable,empty,,0,,0,1,
+short,5957,8,,stable,empty,,0,,0,1,
+short,5957,9,,stable,empty,,0,,0,1,
+short,5957,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,28,3,1,0,锡人
+short,6017,1,山 · 乌云,stable,correct,山 · 乌云,27,3,1,0,山
+short,6017,2,老鲤 · 默认,stable,correct,老鲤 · 默认,43,3,1,0,老鲤
+short,6017,3,星源 · 默认,stable,correct,星源 · 默认,52,3,1,0,星源
+short,6017,4,云迹 · 默认,stable,correct,云迹 · 默认,56,3,1,0,云迹
+short,6017,5,,stable,empty,,0,,0,1,
+short,6017,6,,stable,empty,,0,,0,1,
+short,6017,7,,stable,empty,,0,,0,1,
+short,6017,8,,stable,empty,,0,,0,1,
+short,6017,9,,stable,empty,,0,,0,1,
+short,6017,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,24,3,1,0,锡人
+short,6077,1,山 · 乌云,stable,correct,山 · 乌云,27,3,1,0,山
+short,6077,2,老鲤 · 默认,stable,correct,老鲤 · 默认,37,3,1,0,老鲤
+short,6077,3,星源 · 默认,stable,correct,星源 · 默认,32,3,1,0,星源
+short,6077,4,云迹 · 默认,stable,correct,云迹 · 默认,64,3,1,0,云迹
+short,6077,5,,stable,empty,,0,,0,1,
+short,6077,6,,stable,empty,,0,,0,1,
+short,6077,7,,stable,empty,,0,,0,1,
+short,6077,8,,stable,empty,,0,,0,1,
+short,6077,9,,stable,empty,,0,,0,1,
+short,6077,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,20,3,1,0,锡人
+short,6137,1,山 · 乌云,stable,correct,山 · 乌云,23,3,1,0,山
+short,6137,2,老鲤 · 默认,stable,correct,老鲤 · 默认,42,3,1,0,老鲤
+short,6137,3,星源 · 默认,stable,correct,星源 · 默认,58,3,1,0,星源
+short,6137,4,云迹 · 默认,stable,correct,云迹 · 默认,52,3,1,0,云迹
+short,6137,5,,stable,empty,,0,,0,1,
+short,6137,6,,stable,empty,,0,,0,1,
+short,6137,7,,stable,empty,,0,,0,1,
+short,6137,8,,stable,empty,,0,,0,1,
+short,6137,9,,stable,empty,,0,,0,1,
+short,6137,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,27,3,1,0,锡人
+short,6197,1,山 · 乌云,stable,correct,山 · 乌云,28,3,1,0,山
+short,6197,2,老鲤 · 默认,stable,correct,老鲤 · 默认,39,3,1,0,老鲤
+short,6197,3,星源 · 默认,stable,correct,星源 · 默认,39,3,1,0,星源
+short,6197,4,云迹 · 默认,stable,correct,云迹 · 默认,62,3,1,0,云迹
+short,6197,5,,stable,empty,,0,,0,1,
+short,6197,6,,stable,empty,,0,,0,1,
+short,6197,7,,stable,empty,,0,,0,1,
+short,6197,8,,stable,empty,,0,,0,1,
+short,6197,9,,stable,empty,,0,,0,1,
+short,6197,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,26,3,1,0,锡人
+short,6257,1,山 · 乌云,stable,correct,山 · 乌云,20,3,1,0,山
+short,6257,2,老鲤 · 默认,stable,correct,老鲤 · 默认,46,3,1,0,老鲤
+short,6257,3,星源 · 默认,stable,correct,星源 · 默认,50,3,1,0,星源
+short,6257,4,云迹 · 默认,stable,correct,云迹 · 默认,48,3,1,0,云迹
+short,6257,5,,stable,empty,,0,,0,1,
+short,6257,6,,stable,empty,,0,,0,1,
+short,6257,7,,stable,empty,,0,,0,1,
+short,6257,8,,stable,empty,,0,,0,1,
+short,6257,9,,stable,empty,,0,,0,1,
+short,6257,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,25,3,1,0,锡人
+short,6317,1,山 · 乌云,stable,correct,山 · 乌云,21,3,1,0,山
+short,6317,2,老鲤 · 默认,stable,correct,老鲤 · 默认,46,3,1,0,老鲤
+short,6317,3,星源 · 默认,stable,correct,星源 · 默认,37,3,1,0,星源
+short,6317,4,云迹 · 默认,stable,correct,云迹 · 默认,64,3,1,0,云迹
+short,6317,5,,stable,empty,,0,,0,1,
+short,6317,6,,stable,empty,,0,,0,1,
+short,6317,7,,stable,empty,,0,,0,1,
+short,6317,8,,stable,empty,,0,,0,1,
+short,6317,9,,stable,empty,,0,,0,1,
+short,6317,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,19,3,1,0,锡人
+short,6377,1,山 · 乌云,stable,correct,山 · 乌云,30,3,1,0,山
+short,6377,2,老鲤 · 默认,stable,correct,老鲤 · 默认,40,3,1,0,老鲤
+short,6377,3,星源 · 默认,stable,correct,星源 · 默认,49,3,1,0,星源
+short,6377,4,云迹 · 默认,stable,correct,云迹 · 默认,58,3,1,0,云迹
+short,6377,5,,stable,empty,,0,,0,1,
+short,6377,6,,stable,empty,,0,,0,1,
+short,6377,7,,stable,empty,,0,,0,1,
+short,6377,8,,stable,empty,,0,,0,1,
+short,6377,9,,stable,empty,,0,,0,1,
+short,6377,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,25,3,1,0,锡人
+short,6437,1,山 · 乌云,stable,correct,山 · 乌云,22,3,1,0,山
+short,6437,2,老鲤 · 默认,stable,correct,老鲤 · 默认,32,3,1,0,老鲤
+short,6437,3,星源 · 默认,stable,correct,星源 · 默认,39,3,1,0,星源
+short,6437,4,云迹 · 默认,stable,correct,云迹 · 默认,63,3,1,0,云迹
+short,6437,5,,stable,empty,,0,,0,1,
+short,6437,6,,stable,empty,,0,,0,1,
+short,6437,7,,stable,empty,,0,,0,1,
+short,6437,8,,stable,empty,,0,,0,1,
+short,6437,9,,stable,empty,,0,,0,1,
+short,6437,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,28,3,1,0,锡人
+short,6497,1,山 · 乌云,stable,correct,山 · 乌云,27,3,1,0,山
+short,6497,2,老鲤 · 默认,stable,correct,老鲤 · 默认,50,3,1,0,老鲤
+short,6497,3,星源 · 默认,stable,correct,星源 · 默认,54,3,1,0,星源
+short,6497,4,云迹 · 默认,stable,correct,云迹 · 默认,53,3,1,0,云迹
+short,6497,5,,stable,empty,,0,,0,1,
+short,6497,6,,stable,empty,,0,,0,1,
+short,6497,7,,stable,empty,,0,,0,1,
+short,6497,8,,stable,empty,,0,,0,1,
+short,6497,9,,stable,empty,,0,,0,1,
+short,6497,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,23,3,1,0,锡人
+short,6557,1,山 · 乌云,stable,correct,山 · 乌云,29,3,1,0,山
+short,6557,2,老鲤 · 默认,stable,correct,老鲤 · 默认,44,3,1,0,老鲤
+short,6557,3,星源 · 默认,stable,correct,星源 · 默认,40,3,1,0,星源
+short,6557,4,云迹 · 默认,stable,correct,云迹 · 默认,71,3,1,0,云迹
+short,6557,5,,stable,empty,,0,,0,1,
+short,6557,6,,stable,empty,,0,,0,1,
+short,6557,7,,stable,empty,,0,,0,1,
+short,6557,8,,stable,empty,,0,,0,1,
+short,6557,9,,stable,empty,,0,,0,1,
+short,6557,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,20,3,1,0,锡人
+short,6617,1,山 · 乌云,popup_overlay,missed,,0,,0,0,
+short,6617,2,老鲤 · 默认,popup_overlay,missed,,0,,0,0,
+short,6617,3,星源 · 默认,popup_overlay,missed,,0,,0,0,
+short,6617,4,云迹 · 默认,stable,correct,云迹 · 默认,47,3,1,0,云迹
+short,6617,5,,stable,empty,,0,,0,1,
+short,6617,6,,stable,empty,,0,,0,1,
+short,6617,7,,stable,empty,,0,,0,1,
+short,6617,8,,stable,empty,,0,,0,1,
+short,6617,9,,stable,empty,,0,,0,1,
+short,6617,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,23,3,1,0,锡人
+short,6677,1,山 · 乌云,stable,correct,山 · 乌云,25,3,1,0,山
+short,6677,2,老鲤 · 默认,stable,correct,老鲤 · 默认,45,3,1,0,老鲤
+short,6677,3,星源 · 默认,stable,correct,星源 · 默认,38,3,1,0,星源
+short,6677,4,云迹 · 默认,stable,correct,云迹 · 默认,65,3,1,0,云迹
+short,6677,5,,stable,empty,,0,,0,1,
+short,6677,6,,stable,empty,,0,,0,1,
+short,6677,7,,stable,empty,,0,,0,1,
+short,6677,8,,stable,empty,,0,,0,1,
+short,6677,9,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,66,3,1,0,诗怀雅
+short,6677,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,26,3,1,0,锡人
+short,6737,1,山 · 乌云,popup_overlay,missed,,0,,0,0,
+short,6737,2,老鲤 · 默认,popup_overlay,missed,,0,,0,0,
+short,6737,3,星源 · 默认,popup_overlay,correct,星源 · 默认,26,3,1,0,星源
+short,6737,4,云迹 · 默认,stable,correct,云迹 · 默认,51,3,1,0,云迹
+short,6737,5,,stable,empty,,0,,0,1,
+short,6737,6,,stable,empty,,0,,0,1,
+short,6737,7,,stable,empty,,0,,0,1,
+short,6737,8,,stable,empty,,0,,0,1,
+short,6737,9,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,64,3,1,0,诗怀雅
+short,6737,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,23,3,1,0,锡人
+short,6797,1,山 · 乌云,stable,correct,山 · 乌云,28,3,1,0,山
+short,6797,2,老鲤 · 默认,stable,correct,老鲤 · 默认,46,3,1,0,老鲤
+short,6797,3,星源 · 默认,stable,correct,星源 · 默认,42,3,1,0,星源
+short,6797,4,云迹 · 默认,stable,correct,云迹 · 默认,68,3,1,0,云迹
+short,6797,5,,stable,empty,,0,,0,1,
+short,6797,6,,stable,empty,,0,,0,1,
+short,6797,7,,stable,empty,,0,,0,1,
+short,6797,8,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,35,3,1,0,诗怀雅
+short,6797,9,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,59,3,1,0,诗怀雅
+short,6797,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,16,3,1,0,锡人
+short,6857,1,山 · 乌云,stable,correct,山 · 乌云,28,3,1,0,山
+short,6857,2,老鲤 · 默认,stable,correct,老鲤 · 默认,36,3,1,0,老鲤
+short,6857,3,星源 · 默认,stable,correct,星源 · 默认,56,3,1,0,星源
+short,6857,4,云迹 · 默认,stable,correct,云迹 · 默认,53,3,1,0,云迹
+short,6857,5,,stable,empty,,0,,0,1,
+short,6857,6,,stable,empty,,0,,0,1,
+short,6857,7,,stable,empty,,0,,0,1,
+short,6857,8,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,69,3,1,0,诗怀雅
+short,6857,9,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,60,3,1,0,诗怀雅
+short,6857,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,24,3,1,0,锡人
+short,6917,1,山 · 乌云,stable,correct,山 · 乌云,31,3,1,0,山
+short,6917,2,老鲤 · 默认,stable,correct,老鲤 · 默认,46,3,1,0,老鲤
+short,6917,3,星源 · 默认,stable,correct,星源 · 默认,34,3,1,0,星源
+short,6917,4,云迹 · 默认,stable,correct,云迹 · 默认,63,3,1,0,云迹
+short,6917,5,,stable,empty,,0,,0,1,
+short,6917,6,,stable,empty,,0,,0,1,
+short,6917,7,,stable,empty,,0,,0,1,
+short,6917,8,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,65,3,1,0,诗怀雅
+short,6917,9,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,62,3,1,0,诗怀雅
+short,6917,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,30,3,1,0,锡人
+short,6977,1,山 · 乌云,stable,correct,山 · 乌云,28,3,1,0,山
+short,6977,2,老鲤 · 默认,stable,correct,老鲤 · 默认,37,3,1,0,老鲤
+short,6977,3,星源 · 默认,stable,correct,星源 · 默认,58,3,1,0,星源
+short,6977,4,云迹 · 默认,stable,correct,云迹 · 默认,53,3,1,0,云迹
+short,6977,5,,stable,empty,,0,,0,1,
+short,6977,6,,stable,empty,,0,,0,1,
+short,6977,7,,stable,empty,,0,,0,1,
+short,6977,8,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,69,3,1,0,诗怀雅
+short,6977,9,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,55,3,1,0,诗怀雅
+short,6977,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,21,3,1,0,锡人
+short,7037,1,山 · 乌云,stable,correct,山 · 乌云,30,3,1,0,山
+short,7037,2,老鲤 · 默认,stable,correct,老鲤 · 默认,43,3,1,0,老鲤
+short,7037,3,星源 · 默认,stable,correct,星源 · 默认,38,3,1,0,星源
+short,7037,4,云迹 · 默认,stable,correct,云迹 · 默认,66,3,1,0,云迹
+short,7037,5,,stable,empty,,0,,0,1,
+short,7037,6,,stable,empty,,0,,0,1,
+short,7037,7,,stable,empty,,0,,0,1,
+short,7037,8,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,58,3,1,0,诗怀雅
+short,7037,9,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,58,3,1,0,诗怀雅
+short,7037,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,23,3,1,0,锡人
+short,7097,1,山 · 乌云,stable,correct,山 · 乌云,33,3,1,0,山
+short,7097,2,老鲤 · 默认,stable,correct,老鲤 · 默认,49,3,1,0,老鲤
+short,7097,3,星源 · 默认,stable,correct,星源 · 默认,54,3,1,0,星源
+short,7097,4,云迹 · 默认,stable,correct,云迹 · 默认,54,3,1,0,云迹
+short,7097,5,,stable,empty,,0,,0,1,
+short,7097,6,,stable,empty,,0,,0,1,
+short,7097,7,,stable,empty,,0,,0,1,
+short,7097,8,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,70,3,1,0,诗怀雅
+short,7097,9,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,61,3,1,0,诗怀雅
+short,7097,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,29,3,1,0,锡人
+short,7157,1,山 · 乌云,stable,correct,山 · 乌云,25,3,1,0,山
+short,7157,2,老鲤 · 默认,stable,correct,老鲤 · 默认,43,3,1,0,老鲤
+short,7157,3,星源 · 默认,stable,correct,星源 · 默认,40,3,1,0,星源
+short,7157,4,云迹 · 默认,stable,correct,云迹 · 默认,62,3,1,0,云迹
+short,7157,5,,stable,empty,,0,,0,1,
+short,7157,6,,stable,empty,,0,,0,1,
+short,7157,7,,stable,empty,,0,,0,1,
+short,7157,8,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,66,3,1,0,诗怀雅
+short,7157,9,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,65,3,1,0,诗怀雅
+short,7157,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,28,3,1,0,锡人
+short,7217,1,山 · 乌云,stable,correct,山 · 乌云,30,3,1,0,山
+short,7217,2,老鲤 · 默认,stable,correct,老鲤 · 默认,47,3,1,0,老鲤
+short,7217,3,星源 · 默认,stable,correct,星源 · 默认,52,3,1,0,星源
+short,7217,4,云迹 · 默认,stable,correct,云迹 · 默认,48,3,1,0,云迹
+short,7217,5,,stable,empty,,0,,0,1,
+short,7217,6,,stable,empty,,0,,0,1,
+short,7217,7,,stable,empty,,0,,0,1,
+short,7217,8,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,68,3,1,0,诗怀雅
+short,7217,9,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,61,3,1,0,诗怀雅
+short,7217,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,22,3,1,0,锡人
+short,7277,1,山 · 乌云,stable,correct,山 · 乌云,29,3,1,0,山
+short,7277,2,老鲤 · 默认,stable,correct,老鲤 · 默认,32,3,1,0,老鲤
+short,7277,3,星源 · 默认,stable,correct,星源 · 默认,32,3,1,0,星源
+short,7277,4,云迹 · 默认,stable,correct,云迹 · 默认,67,3,1,0,云迹
+short,7277,5,,stable,empty,,0,,0,1,
+short,7277,6,,stable,empty,,0,,0,1,
+short,7277,7,,stable,empty,,0,,0,1,
+short,7277,8,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,63,3,1,0,诗怀雅
+short,7277,9,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,68,3,1,0,诗怀雅
+short,7277,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,22,3,1,0,锡人
+short,7337,1,山 · 乌云,stable,correct,山 · 乌云,29,3,1,0,山
+short,7337,2,老鲤 · 默认,stable,correct,老鲤 · 默认,47,3,1,0,老鲤
+short,7337,3,星源 · 默认,stable,correct,星源 · 默认,57,3,1,0,星源
+short,7337,4,云迹 · 默认,stable,correct,云迹 · 默认,48,3,1,0,云迹
+short,7337,5,,stable,empty,,0,,0,1,
+short,7337,6,,stable,empty,,0,,0,1,
+short,7337,7,,stable,empty,,0,,0,1,
+short,7337,8,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,64,3,1,0,诗怀雅
+short,7337,9,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,62,3,1,0,诗怀雅
+short,7337,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,28,3,1,0,锡人
+short,7397,1,山 · 乌云,stable,correct,山 · 乌云,28,3,1,0,山
+short,7397,2,老鲤 · 默认,stable,correct,老鲤 · 默认,42,3,1,0,老鲤
+short,7397,3,星源 · 默认,stable,correct,星源 · 默认,41,3,1,0,星源
+short,7397,4,云迹 · 默认,stable,correct,云迹 · 默认,63,3,1,0,云迹
+short,7397,5,,stable,empty,,0,,0,1,
+short,7397,6,,stable,empty,,0,,0,1,
+short,7397,7,,stable,empty,,0,,0,1,
+short,7397,8,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,63,3,1,0,诗怀雅
+short,7397,9,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,61,3,1,0,诗怀雅
+short,7397,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,26,3,1,0,锡人
+short,7457,1,山 · 乌云,stable,correct,山 · 乌云,24,3,1,0,山
+short,7457,2,老鲤 · 默认,stable,correct,老鲤 · 默认,47,3,1,0,老鲤
+short,7457,3,星源 · 默认,stable,correct,星源 · 默认,53,3,1,0,星源
+short,7457,4,云迹 · 默认,stable,correct,云迹 · 默认,45,3,1,0,云迹
+short,7457,5,,stable,empty,,0,,0,1,
+short,7457,6,,stable,empty,,0,,0,1,
+short,7457,7,,stable,empty,,0,,0,1,
+short,7457,8,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,66,3,1,0,诗怀雅
+short,7457,9,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,57,3,1,0,诗怀雅
+short,7457,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,23,3,1,0,锡人
+short,7517,1,山 · 乌云,stable,correct,山 · 乌云,33,3,1,0,山
+short,7517,2,老鲤 · 默认,stable,correct,老鲤 · 默认,31,3,1,0,老鲤
+short,7517,3,星源 · 默认,stable,correct,星源 · 默认,35,3,1,0,星源
+short,7517,4,云迹 · 默认,stable,correct,云迹 · 默认,64,3,1,0,云迹
+short,7517,5,,stable,empty,,0,,0,1,
+short,7517,6,,stable,empty,,0,,0,1,
+short,7517,7,,stable,empty,,0,,0,1,
+short,7517,8,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,71,3,1,0,诗怀雅
+short,7517,9,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,65,3,1,0,诗怀雅
+short,7517,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,19,3,1,0,锡人
+short,7577,1,山 · 乌云,stable,correct,山 · 乌云,31,3,1,0,山
+short,7577,2,老鲤 · 默认,stable,correct,老鲤 · 默认,40,3,1,0,老鲤
+short,7577,3,星源 · 默认,stable,correct,星源 · 默认,47,3,1,0,星源
+short,7577,4,云迹 · 默认,stable,correct,云迹 · 默认,53,3,1,0,云迹
+short,7577,5,,stable,empty,,0,,0,1,
+short,7577,6,,stable,empty,,0,,0,1,
+short,7577,7,,stable,empty,,0,,0,1,
+short,7577,8,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,63,3,1,0,诗怀雅
+short,7577,9,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,58,3,1,0,诗怀雅
+short,7577,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,29,3,1,0,锡人
+short,7637,1,山 · 乌云,stable,correct,山 · 乌云,29,3,1,0,山
+short,7637,2,老鲤 · 默认,stable,correct,老鲤 · 默认,46,3,1,0,老鲤
+short,7637,3,星源 · 默认,stable,correct,星源 · 默认,36,3,1,0,星源
+short,7637,4,云迹 · 默认,stable,correct,云迹 · 默认,65,3,1,0,云迹
+short,7637,5,,stable,empty,,0,,0,1,
+short,7637,6,,stable,empty,,0,,0,1,
+short,7637,7,,stable,empty,,0,,0,1,
+short,7637,8,,glow,empty,,0,,0,1,
+short,7637,9,诗怀雅 · 默认,glow,weak,诗怀雅 · 默认,6,0,1,0,
+short,7637,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,28,3,1,0,锡人
+short,7697,1,山 · 乌云,stable,correct,山 · 乌云,31,3,1,0,山
+short,7697,2,老鲤 · 默认,stable,correct,老鲤 · 默认,36,3,1,0,老鲤
+short,7697,3,星源 · 默认,stable,correct,星源 · 默认,60,3,1,0,星源
+short,7697,4,云迹 · 默认,stable,correct,云迹 · 默认,46,3,1,0,云迹
+short,7697,5,,stable,empty,,0,,0,1,
+short,7697,6,,stable,empty,,0,,0,1,
+short,7697,7,,stable,empty,,0,,0,1,
+short,7697,8,,glow,empty,,0,,0,1,
+short,7697,9,诗怀雅 · 默认,glow,correct,诗怀雅 · 默认,29,3,1,0,诗怀雅
+short,7697,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,25,3,1,0,锡人
+short,7757,1,山 · 乌云,stable,correct,山 · 乌云,27,3,1,0,山
+short,7757,2,老鲤 · 默认,stable,correct,老鲤 · 默认,44,3,1,0,老鲤
+short,7757,3,星源 · 默认,stable,correct,星源 · 默认,38,3,1,0,星源
+short,7757,4,云迹 · 默认,stable,correct,云迹 · 默认,65,3,1,0,云迹
+short,7757,5,,stable,empty,,0,,0,1,
+short,7757,6,,stable,empty,,0,,0,1,
+short,7757,7,,stable,empty,,0,,0,1,
+short,7757,8,烛煌 · 默认,glow,correct,烛煌 · 默认,23,2,1,0,烛煌
+short,7757,9,诗怀雅 · 默认,glow,correct,诗怀雅 · 默认,41,3,1,0,诗怀雅
+short,7757,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,20,3,1,0,锡人
+short,7817,1,~,moved,invalid_geometry_reject,,0,,0,0,
+short,7817,2,~,moved,invalid_geometry_reject,,0,,0,0,
+short,7817,3,~,moved,invalid_geometry_reject,,0,,0,0,
+short,7817,4,~,moved,invalid_geometry_reject,,0,,0,1,
+short,7817,5,~,moved,invalid_geometry_reject,,0,,0,1,
+short,7817,6,~,moved,invalid_geometry_reject,,0,,0,0,
+short,7817,7,~,moved,invalid_geometry_reject,,0,,0,0,
+short,7817,8,~,moved,invalid_geometry_reject,,0,,0,0,
+short,7817,9,~,moved,invalid_geometry_reject,,0,,0,0,
+short,7817,10,~,moved,invalid_geometry_reject,,0,,0,0,
+short,7877,1,~,moved,invalid_geometry_reject,,0,,0,0,
+short,7877,2,~,moved,invalid_geometry_reject,,0,,0,0,
+short,7877,3,~,moved,invalid_geometry_reject,,0,,0,0,
+short,7877,4,~,moved,invalid_geometry_reject,,0,,0,0,
+short,7877,5,~,moved,invalid_geometry_reject,,0,,0,1,
+short,7877,6,~,moved,invalid_geometry_reject,,0,,0,0,
+short,7877,7,~,moved,invalid_geometry_reject,,0,,0,0,
+short,7877,8,~,moved,invalid_geometry_reject,,0,,0,0,
+short,7877,9,~,moved,invalid_geometry_reject,,0,,0,0,
+short,7877,10,~,moved,invalid_geometry_reject,,0,,0,0,
+short,7937,1,山 · 乌云,stable,correct,山 · 乌云,29,3,1,0,山
+short,7937,2,老鲤 · 默认,stable,correct,老鲤 · 默认,38,3,1,0,老鲤
+short,7937,3,星源 · 默认,stable,correct,星源 · 默认,56,3,1,0,星源
+short,7937,4,云迹 · 默认,stable,correct,云迹 · 默认,46,3,1,0,云迹
+short,7937,5,,stable,empty,,0,,0,1,
+short,7937,6,,stable,empty,,0,,0,1,
+short,7937,7,,stable,empty,,0,,0,1,
+short,7937,8,,stable,empty,,0,,0,1,
+short,7937,9,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,72,3,1,0,诗怀雅
+short,7937,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,22,3,1,0,锡人
+short,7997,1,~,moved,invalid_geometry_reject,,0,,0,0,
+short,7997,2,~,moved,invalid_geometry_reject,,0,,0,0,
+short,7997,3,~,moved,invalid_geometry_reject,,0,,0,0,
+short,7997,4,~,moved,invalid_geometry_reject,,0,,0,1,
+short,7997,5,~,moved,invalid_geometry_reject,,0,,0,1,
+short,7997,6,~,moved,invalid_geometry_reject,,0,,0,0,
+short,7997,7,~,moved,invalid_geometry_reject,,0,,0,0,
+short,7997,8,~,moved,invalid_geometry_reject,,0,,0,0,
+short,7997,9,~,moved,invalid_geometry_reject,,0,,0,0,
+short,7997,10,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8057,1,山 · 乌云,stable,correct,山 · 乌云,25,3,1,0,山
+short,8057,2,老鲤 · 默认,stable,correct,老鲤 · 默认,40,3,1,0,老鲤
+short,8057,3,星源 · 默认,stable,correct,星源 · 默认,52,3,1,0,星源
+short,8057,4,云迹 · 默认,stable,correct,云迹 · 默认,49,3,1,0,云迹
+short,8057,5,,stable,empty,,0,,0,1,
+short,8057,6,,stable,empty,,0,,0,1,
+short,8057,7,,stable,empty,,0,,0,1,
+short,8057,8,,stable,empty,,0,,0,1,
+short,8057,9,诗怀雅 · 默认,covered_pointer,correct,诗怀雅 · 默认,42,3,1,0,诗怀雅
+short,8057,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,30,3,1,0,锡人
+short,8117,1,山 · 乌云,stable,correct,山 · 乌云,27,3,1,0,山
+short,8117,2,老鲤 · 默认,stable,correct,老鲤 · 默认,47,3,1,0,老鲤
+short,8117,3,星源 · 默认,stable,correct,星源 · 默认,37,3,1,0,星源
+short,8117,4,云迹 · 默认,stable,correct,云迹 · 默认,60,3,1,0,云迹
+short,8117,5,,stable,empty,,0,,0,1,
+short,8117,6,,stable,empty,,0,,0,1,
+short,8117,7,,stable,empty,,0,,0,1,
+short,8117,8,,stable,empty,,0,,0,1,
+short,8117,9,诗怀雅 · 默认,stable,correct,诗怀雅 · 默认,66,3,1,0,诗怀雅
+short,8117,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,28,3,1,0,锡人
+short,8177,1,山 · 乌云,stable,correct,山 · 乌云,26,3,1,0,山
+short,8177,2,老鲤 · 默认,stable,correct,老鲤 · 默认,40,3,1,0,老鲤
+short,8177,3,星源 · 默认,stable,correct,星源 · 默认,51,3,1,0,星源
+short,8177,4,云迹 · 默认,stable,correct,云迹 · 默认,51,3,1,0,云迹
+short,8177,5,,stable,empty,,0,,0,1,
+short,8177,6,,stable,empty,,0,,0,1,
+short,8177,7,,stable,empty,,0,,0,1,
+short,8177,8,,stable,empty,,0,,0,1,
+short,8177,9,诗怀雅 · 默认,covered_pointer,correct,诗怀雅 · 默认,41,3,1,0,诗怀雅
+short,8177,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,23,3,1,0,锡人
+short,8237,1,?,partial_pan,unscored,,0,,0,0,
+short,8237,2,?,partial_pan,unscored,,0,,0,0,
+short,8237,3,?,partial_pan,unscored,,0,,0,0,
+short,8237,4,?,partial_pan,unscored,,0,,0,0,
+short,8237,5,?,partial_pan,unscored,,0,,0,0,
+short,8237,6,?,partial_pan,unscored,,0,,0,0,
+short,8237,7,?,partial_pan,unscored,,0,,0,0,
+short,8237,8,?,partial_pan,unscored,,0,,0,0,
+short,8237,9,?,partial_pan,unscored,,0,,0,0,
+short,8237,10,?,partial_pan,unscored,,0,,0,0,
+short,8297,1,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8297,2,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8297,3,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8297,4,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8297,5,~,moved,invalid_geometry_reject,,0,,0,1,
+short,8297,6,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8297,7,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8297,8,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8297,9,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8297,10,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8357,1,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8357,2,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8357,3,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8357,4,~,moved,invalid_geometry_reject,,0,,0,1,
+short,8357,5,~,moved,invalid_geometry_reject,,0,,0,1,
+short,8357,6,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8357,7,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8357,8,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8357,9,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8357,10,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8417,1,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8417,2,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8417,3,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8417,4,~,moved,invalid_geometry_reject,,0,,0,1,
+short,8417,5,~,moved,invalid_geometry_reject,,0,,0,1,
+short,8417,6,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8417,7,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8417,8,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8417,9,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8417,10,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8477,1,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8477,2,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8477,3,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8477,4,~,moved,invalid_geometry_reject,,0,,0,1,
+short,8477,5,~,moved,invalid_geometry_reject,,0,,0,1,
+short,8477,6,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8477,7,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8477,8,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8477,9,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8477,10,~,moved,invalid_geometry_reject,,0,,0,0,
+short,8537,1,山 · 乌云,stable,correct,山 · 乌云,34,3,1,0,山
+short,8537,2,老鲤 · 默认,stable,correct,老鲤 · 默认,40,3,1,0,老鲤
+short,8537,3,星源 · 默认,stable,correct,星源 · 默认,64,3,1,0,星源
+short,8537,4,云迹 · 默认,stable,correct,云迹 · 默认,48,3,1,0,云迹
+short,8537,5,,stable,empty,,0,,0,1,
+short,8537,6,,stable,empty,,0,,0,1,
+short,8537,7,,stable,empty,,0,,0,1,
+short,8537,8,,stable,empty,,0,,0,1,
+short,8537,9,,stable,empty,,0,,0,1,
+short,8537,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,26,3,1,0,锡人
+short,8597,1,山 · 乌云,stable,correct,山 · 乌云,30,3,1,0,山
+short,8597,2,老鲤 · 默认,stable,correct,老鲤 · 默认,33,3,1,0,老鲤
+short,8597,3,星源 · 默认,stable,correct,星源 · 默认,41,3,1,0,星源
+short,8597,4,云迹 · 默认,stable,correct,云迹 · 默认,68,3,1,0,云迹
+short,8597,5,,stable,empty,,0,,0,1,
+short,8597,6,,stable,empty,,0,,0,1,
+short,8597,7,,stable,empty,,0,,0,1,
+short,8597,8,,stable,empty,,0,,0,1,
+short,8597,9,,stable,empty,,0,,0,1,
+short,8597,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,29,3,1,0,锡人
+short,8657,1,山 · 乌云,stable,correct,山 · 乌云,20,3,1,0,山
+short,8657,2,老鲤 · 默认,stable,correct,老鲤 · 默认,44,3,1,0,老鲤
+short,8657,3,星源 · 默认,stable,correct,星源 · 默认,54,3,1,0,星源
+short,8657,4,云迹 · 默认,stable,correct,云迹 · 默认,53,3,1,0,云迹
+short,8657,5,,stable,empty,,0,,0,1,
+short,8657,6,,stable,empty,,0,,0,1,
+short,8657,7,,stable,empty,,0,,0,1,
+short,8657,8,,stable,empty,,0,,0,1,
+short,8657,9,,stable,empty,,0,,0,1,
+short,8657,10,锡人 · 相位面容,stable,correct,锡人 · 相位面容,23,3,1,0,锡人

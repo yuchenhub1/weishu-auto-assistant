@@ -26,6 +26,7 @@ def _interference(rgb, occupied):
 def stream(frames, templates, threshold=.70):
     previous=None
     reference=None
+    initial=set()
     stable={}
     for j,frame in enumerate(frames):
         strip=cv2.resize(frame,(160,40),interpolation=cv2.INTER_AREA)
@@ -35,11 +36,16 @@ def stream(frames, templates, threshold=.70):
             # This is a separate equipment view, never merge it with the first.
             break
         now=_read(frame,templates,threshold)
-        if previous is not None:
+        if previous is None:
+            initial=set(now)
+        else:
             radius=max(6,frame.shape[1]*.034)
+            # A new item may be animating into a previously vacant cell.
+            # Two weak late matches cannot establish a first-frame candidate.
             stable.update({i:p for i,p in now.items() if i in previous and
+                    (i in initial or max(previous[i][2],p[2]) >= .81) and
                     np.hypot(previous[i][0]-p[0],previous[i][1]-p[1]) < radius})
-            if len(now)==len(previous)==len(stable) and (len(stable)==5 or not _interference(frame,now)):
+            if now.keys()==previous.keys()==stable.keys() and (len(stable)==5 or not _interference(frame,now)):
                 break
         previous=now
     # Output only seed points. A fresh click/identity check is required before dragging.

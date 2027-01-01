@@ -1,4 +1,4 @@
-"""V2.11.5 regressions. No OS inputs or game connection."""
+"""V2.15 regressions. No OS inputs or game connection."""
 import unittest
 from unittest.mock import Mock,patch
 import numpy as np

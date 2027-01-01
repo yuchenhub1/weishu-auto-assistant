@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
+import game_ui
 import avatar_match
 import coin_decision
 import coin_probe
@@ -61,7 +62,8 @@ def _shop(shot):
 def _bench(frame,cfg):
     h,w=frame.rgb.shape[:2]
     layout=reward_bench.Layout((0,0),(w,h),tuple(map(tuple,cfg.reward_boxes)))
-    snap=layout.capture(frame).recognize(front_library.load())
+    import materials
+    snap=layout.capture(frame).recognize(materials.library(front_library.load(),cfg))
     known={i:m.label.partition(' · ')[0] for i,m in snap.hits.items()}
     text=_slots([known.get(i,'空' if i in snap.empty else '有干员' if i in snap.occupied
                            else '待核对') for i in range(10)])
@@ -115,6 +117,16 @@ def inspect(rgb,cfg):
     """Report hints only. Screen history and live buying decisions stay in Engine."""
     if not isinstance(rgb,np.ndarray) or rgb.ndim!=3 or rgb.shape[2]!=3 or rgb.dtype!=np.uint8:
         raise ValueError("预览需要 RGB 游戏截图")
+    mode=cfg.game_ui_mode
+    setting=game_ui.profile(mode,game_ui.detect(rgb)) if mode!='off' else None
+    token=game_ui.active.set(setting)
+    try:
+        return _inspect(rgb,cfg)
+    finally:
+        game_ui.active.reset(token)
+
+
+def _inspect(rgb,cfg):
     frame=Frame(rgb)
     report=dict(shop="未标定",bench="未标定",coins="未标定",money="未标定",next="请检查商店区域")
     amount=snap=shot=None
@@ -143,7 +155,7 @@ def inspect(rgb,cfg):
     if cfg.region_tuple():
         try:
             shot=frame.grab(cfg.region_tuple())
-            if core.find_reward_option_centers(shot):
+            if core.reward_pending(shot):
                 report.update(shop='晋升奖励界面',next='先核对晋升奖励与合成结果')
             elif not coin_probe.shop_visible(rgb):
                 report.update(shop='未确认普通商店',next='等待商店画面恢复')

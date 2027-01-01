@@ -125,7 +125,11 @@ def scan(engine,cfg,layout,wanted):
         guard()
         x,y=layout.point(0,70)
         _,b=layout.point(0,190)
-        return cv2.resize(engine.backend.grab((x,y,layout.size[0],b-y)),(1920,120))
+        strip=engine.backend.grab((x,y,layout.size[0],b-y))
+        guard()
+        if strip.shape[:2]!=(b-y,layout.size[0]):
+            raise RuntimeError('盟约条截图不完整，已停止扫描。')
+        return cv2.resize(strip,(1920,120))
     def settled():
         a=take()
         for _ in range(6):
@@ -138,6 +142,7 @@ def scan(engine,cfg,layout,wanted):
                         if name in result and result[name]!=val:
                             raise RuntimeError('盟约读数发生变化，请等待层数稳定。')
                         result[name]=val
+                guard()
                 return b
             a=b
         raise RuntimeError('盟约条仍在移动，暂停购买。')
@@ -146,9 +151,12 @@ def scan(engine,cfg,layout,wanted):
     def drag(dx):
         guard()
         frame=engine.backend.grab((*layout.origin,*layout.size))
+        guard()
+        if frame.shape[:2]!=layout.size[::-1]:
+            raise RuntimeError('盟约扫描时商店截图不完整，已停止拖动。')
         x,y,w,h=cfg.region_tuple()
         if (not coin_probe.shop_visible(frame) or coin_probe.detail_visible(frame)
-                or core.find_reward_option_centers(frame[y:y+h,x:x+w])):
+                or core.reward_pending(frame[y:y+h,x:x+w])):
             raise RuntimeError('盟约扫描时商店状态变化，停止拖动。')
         bar=take()[20:60,610:1310]
         cyan=(bar[:,:,0]<100)&(bar[:,:,1]>150)&(bar[:,:,2]>110)
@@ -162,7 +170,10 @@ def scan(engine,cfg,layout,wanted):
         if abs(end-start)<60:raise RuntimeError('盟约条可拖动范围不足。')
         guard()
         engine.backend.drag(*layout.point(start,115),*layout.point(end,115),
-                            hold_ms=90,steps=14,step_ms=14,settle_ms=65,release_hold_ms=70)
+                            hold_ms=90,steps=14,step_ms=14,settle_ms=65,release_hold_ms=70,
+                            stop_event=engine._stop_event,target_window=cfg.target_window,
+                            expected_client=(*layout.origin,*layout.size))
+        guard()
         wait(.23)
         return settled()
     first=current=settled()

@@ -1,4 +1,4 @@
-# 卫戍自动倒转助手 V2.11.5 源码
+# 卫戍自动倒转助手 v2.12.0 源码
 
 仅修复缺陷时沿用当前版本号。新增功能时才递增版本号，按 Vx.x 命名，不加中文版本后缀。
 
@@ -11,10 +11,22 @@
 ```powershell
 python -m pip install numpy==2.2.6 opencv-python-headless==4.12.0.88 pillow==12.3.0 pyinstaller==6.22.3
 python -m unittest discover -v
-python -m PyInstaller --noconfirm .\卫戍自动倒转助手.spec
+python -m PyInstaller --noconfirm .\folder.spec
 ```
 
 也可运行 python auto_clicker.py。源码包不含个人 config.json，需自行设置或复制成品包的 config.json 与 templates。启动成品前请关闭旧版。
+
+## v2.12.0 同版本修复
+
+以[本次修复](本次修复.md)为准。shop_import.py 按原图像素保存姓名和盟约，shop_cursor.py 只阻止遮挡时的自动刷新。fund_glare.py 处理高光下的金额补读。重新构建时使用当前源码目录与 assets 全部文件，勿复用其他构建目录中的旧模型。五区模型只校准备战宽度输出，复现步骤和模型校验值见[五区标定微调](docs/v2.12.0/备战/五区标定微调.md)。一般打包无需运行训练脚本。
+
+## v2.12.0 离线验证
+
+- 在源码包根目录执行 `python -m unittest discover -v`。使用 Python 3.12，含 Tk 和 SQLite。推荐 OpenCV 4.12，录像解码使用随包 FFmpeg 和单个解码线程。界面测试需要 Windows 交互桌面，禁止实际输入并使用临时配置。
+- `python bench_short_purchase.py` 执行短时购入对照中的当前版本。基于内存模拟的时间不代表实际显卡或网络延迟。
+- `workspace_tools.py` 接入速度、录像、素材、方案与诊断开关。`runtime_metrics.py` 和 `metrics_export.py` 提供进度与导出。`bench_status.py`、`slot_protection.py` 负责十格和保护逻辑。`safe_resume.py` 只处理空闲时的有限复核。
+- `miss_tracker.py` 只在后台复查。`transaction_replay.py` 的异常记录监听器不对离线工具生效。`video_test.py` 使用临时 SQLite 记录录像明细。离线读片不连接游戏。
+- `profiles.py` 管理方案，`materials.py` 与 `materials_ui.py` 管理补充图片。见[素材包规范](docs/v2.12.0/素材/说明.md)。
 
 ## 实现
 
@@ -88,6 +100,26 @@ stack_cards.PACT_GAINS 记录获得时可叠加的盟约。stack_picker 按字�
 
 资金读数使用 regions.money_capture_box 与 core.read_money_amount。运行 python -m unittest test_funds214 -v 检查手动框、宽数字、强光、暗场、无效画面、缩放和模拟预览。tests/funds.npz 只含本次预览数字和录像资金区的局部样本，不需要连接游戏。
 
-## V2.11.5
+## V2.15
 
 使用 Windows 中文字体。run_session.py 管理本次持有记录、目标与购买过滤。fund_guard.py、sale_identity.py、shop_recovery.py 提供独立核验。pacts.py 读取顶部盟约并控制拖动。strategy_ui.py 与 dashboard215.py 为新增界面。tests 下的 npz 为本地回归小样本，构建发布程序时只需随 spec 打包 assets。运行 python -m unittest discover -v，测试均采用离线画面或模拟输入。
+
+## V2.16 截图测试
+
+game_ui.py 按五个间隙的双边缘拟合 90% 与 100% 两个假设。game_ui.active 在运行线程或测试线程内独立保存，任务结束后还原。shop_names.py 只对内置文字匹配做比例换算。screen_test.py 只分析 RGB 数组，screen_panel.py 管理 Tk 控件、后台分析和 PNG 导出。完整标注图使用系统自带的微软雅黑字体。
+
+## v2.12.0 启动、回放和打包
+
+workspace_ui.py、workspace_art.py 负责主窗口与引导。startup_check.py 只检查本地资源，后台结果由 Tk 主线程接收。screen_panel.py 支持原图校正和导出。配置 coin_fast_drag 为真时启用快速投币，未指定时兼容旧速度。core.reward_pending 仅用于阻止普通操作，选择奖励仍需严格的三个零费标志。
+
+folder.spec 生成 dist 下的「卫戍自动倒转助手」目录。必须保留其中的 _internal 文件夹。需要原先的单文件方式时，可改用 卫戍自动倒转助手.spec。另将 从零开始配置.html、新版使用说明.md、实测报告.md、识别验证报告.md、TODO.md、docs、LICENSE、THIRD_PARTY_NOTICES.txt 和 config.example.json 复制到 EXE 所在目录。若使用已有设置，应成套复制 config.json 与 templates。本包保留快速投币，随包配置将 strategy.initial 设为 false 来保护旧牌。不要把私人配置或录像提交到源码仓库。
+
+复测时从解压后的源码根目录运行。用实际录像与成品目录替换下面的示例位置，输出使用空目录。第一个脚本按长片等分 128 段回放，第二个脚本使用本次指定短片的帧号，将时间推进交给模拟时钟。均不连接游戏。输出耗时取决于机器负载。
+
+```powershell
+python replay_screens.py '原始长片.mkv' '卫戍自动倒转助手-v2.12.0' '回放结果'
+python replay_last_coin.py '原始短片.mp4' 0
+python replay_last_coin.py '原始短片.mp4' 1
+```
+
+AUTO_CLICKER_SMOKE_TEST_MS 仅供隔离验证，设置为毫秒数后跳过全局热键注册并到时自动退出。正常使用时请不要设置该变量。

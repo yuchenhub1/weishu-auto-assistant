@@ -120,6 +120,12 @@ def _window_test():
         assert not errors, errors
         print("Window preview and history OK")
 
+def tearDownModule():
+    # Release destroyed Tcl interpreters on their creator thread before
+    # another test module starts workers which can trigger cyclic GC.
+    import gc
+    gc.collect()
+
 
 if __name__ == "__main__":
     if "--window" in sys.argv:

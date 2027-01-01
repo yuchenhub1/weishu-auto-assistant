@@ -11,7 +11,8 @@ class Planner:
         self.operators = frozenset(operator_indices)
         self.pending = None
 
-    def choose(self, shot, templates, indices, counts, full, threshold, priority=None):
+    def choose(self, shot, templates, indices, counts, full, threshold, priority=None,
+               prepared=None, replacements=None):
         """Apply the same ranking to the active group and its affordable subset.
 
         Each tier uses the original best_match and threshold. Only a passing
@@ -38,12 +39,26 @@ class Planner:
             groups[key].append(index)
 
         fallback = core.MatchResult()
+        # Share preprocessing across tiers of this one screenshot only.
+        if prepared is None:
+            prepared = {}
         for key in sorted(groups, reverse=True):
             local = groups[key]
-            match = core.best_match(shot, [templates[i] for i in local])
+            # A cheaper copy competes at its own score in the original tier.
+            # Do not search the rejected copy again or change the order of ties.
+            pending = [i for i in local if i not in replacements] if replacements else local
+            if pending:
+                match = core.best_match(shot, [templates[i] for i in pending], prepared)
+                if match.template_index >= 0:
+                    match.template_index = pending[match.template_index]
+            else:
+                match = core.MatchResult()
+            if replacements and len(pending) != len(local):
+                contenders = (replacements[i] if i in replacements else match
+                              for i in local if i in replacements or i == match.template_index)
+                match = max(contenders, key=lambda hit: hit.score)
             if match.template_index < 0:
                 continue
-            match.template_index = local[match.template_index]
             if match.score >= threshold:
                 return match
             if match.score > fallback.score:
